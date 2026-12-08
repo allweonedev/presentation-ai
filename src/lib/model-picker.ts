@@ -2,7 +2,8 @@ import { env } from "@/env";
 import { createLogger } from "@/lib/observability/logger";
 import { ChatOpenAI } from "@langchain/openai";
 
-type ModelProvider = "openai" | "ollama" | "lmstudio";
+export type ModelProvider = "openai" | "openrouter" | "ollama" | "lmstudio";
+const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
 const modelLogger = createLogger("model-picker");
 const OLLAMA_BASE_URL = "http://localhost:11434";
 const OLLAMA_TAGS_URL = `${OLLAMA_BASE_URL}/api/tags`;
@@ -55,7 +56,17 @@ function extractLMStudioModelIds(payload: unknown): string[] {
 }
 
 function isModelProvider(value: string): value is ModelProvider {
-  return value === "openai" || value === "ollama" || value === "lmstudio";
+  return (
+    value === "openai" ||
+    value === "openrouter" ||
+    value === "ollama" ||
+    value === "lmstudio"
+  );
+}
+
+function toOpenRouterModelId(modelId?: string): string {
+  const trimmed = modelId?.trim() || "openai/gpt-4o-mini";
+  return trimmed.includes("/") ? trimmed : `openai/${trimmed}`;
 }
 
 function resolveModelSelection(
@@ -289,14 +300,29 @@ export function assertModelIsConfigured(
     throw new Error("An LM Studio model must be selected before continuing.");
   }
 
-  if (selection.provider === "openai" && !env.OPENAI_API_KEY?.trim()) {
+  if (selection.provider === "openrouter" && !env.OPENROUTER_API_KEY?.trim()) {
+    modelLogger.error("Model configuration failed", undefined, {
+      provider: selection.provider,
+      modelId: toOpenRouterModelId(selection.modelId),
+      reason: "missing_openrouter_api_key",
+    });
+    throw new Error(
+      `OPENROUTER_API_KEY is required when using the OpenRouter model "${toOpenRouterModelId(selection.modelId)}".`,
+    );
+  }
+
+  if (
+    selection.provider === "openai" &&
+    !env.OPENAI_API_KEY?.trim() &&
+    !env.OPENROUTER_API_KEY?.trim()
+  ) {
     modelLogger.error("Model configuration failed", undefined, {
       provider: selection.provider,
       modelId: selectedOpenAIModel,
       reason: "missing_openai_api_key",
     });
     throw new Error(
-      `OPENAI_API_KEY is required when using the OpenAI model "${selectedOpenAIModel}".`,
+      `OPENAI_API_KEY (or OPENROUTER_API_KEY) is required when using the model "${selectedOpenAIModel}".`,
     );
   }
 
@@ -375,8 +401,44 @@ export function modelPicker(modelProviderOrModel: string, modelId?: string) {
     });
   }
 
+  if (selection.provider === "openrouter") {
+    const openRouterModel = toOpenRouterModelId(selection.modelId);
+    const openRouterApiKey = env.OPENROUTER_API_KEY?.trim();
+
+    modelLogger.info("Creating OpenRouter model client", {
+      provider: selection.provider,
+      modelId: openRouterModel,
+      hasApiKey: Boolean(openRouterApiKey),
+    });
+
+    return new ChatOpenAI({
+      model: openRouterModel,
+      ...(openRouterApiKey ? { apiKey: openRouterApiKey } : {}),
+      configuration: {
+        baseURL: OPENROUTER_BASE_URL,
+      },
+    });
+  }
+
   const selectedOpenAIModel = selection.modelId || "gpt-4o-mini";
   const openAIApiKey = env.OPENAI_API_KEY?.trim();
+  const openRouterApiKey = env.OPENROUTER_API_KEY?.trim();
+
+  if (!openAIApiKey && openRouterApiKey) {
+    const openRouterModel = toOpenRouterModelId(selectedOpenAIModel);
+    modelLogger.info("Creating OpenRouter fallback model client", {
+      provider: "openrouter",
+      modelId: openRouterModel,
+    });
+
+    return new ChatOpenAI({
+      model: openRouterModel,
+      apiKey: openRouterApiKey,
+      configuration: {
+        baseURL: OPENROUTER_BASE_URL,
+      },
+    });
+  }
 
   modelLogger.info("Creating OpenAI model client", {
     provider: selection.provider,

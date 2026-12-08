@@ -9,10 +9,34 @@ import {
 } from "@/constants/image-models";
 import { env } from "@/env";
 import { requireOptionalIntegration } from "@/lib/env/optional-integrations";
+import { generateOpenRouterImage } from "@/lib/openrouter/images";
 import { auth } from "@/server/auth";
 import { db } from "@/server/db";
 import { fal } from "@fal-ai/client";
 import { UTFile } from "uploadthing/server";
+
+async function persistImageBytes(
+  imageBytes: Uint8Array,
+  prompt: string,
+  userId: string,
+  filePrefix: string,
+) {
+  const filename = `${filePrefix}_${Date.now()}.png`;
+  const utFile = new UTFile([new Uint8Array(imageBytes)], filename);
+  const uploadResult = await utapi.uploadFiles([utFile]);
+
+  if (!uploadResult[0]?.data?.ufsUrl) {
+    throw new Error("Failed to upload generated image");
+  }
+
+  return db.generatedImage.create({
+    data: {
+      url: uploadResult[0].data.ufsUrl,
+      prompt,
+      userId,
+    },
+  });
+}
 
 async function persistGeneratedImage(
   imageUrl: string,
@@ -27,21 +51,12 @@ async function persistGeneratedImage(
 
   const imageBlob = await imageResponse.blob();
   const imageBuffer = await imageBlob.arrayBuffer();
-  const filename = `${filePrefix}_${Date.now()}.png`;
-  const utFile = new UTFile([new Uint8Array(imageBuffer)], filename);
-  const uploadResult = await utapi.uploadFiles([utFile]);
-
-  if (!uploadResult[0]?.data?.ufsUrl) {
-    throw new Error("Failed to upload generated image");
-  }
-
-  return db.generatedImage.create({
-    data: {
-      url: uploadResult[0].data.ufsUrl,
-      prompt,
-      userId,
-    },
-  });
+  return persistImageBytes(
+    new Uint8Array(imageBuffer),
+    prompt,
+    userId,
+    filePrefix,
+  );
 }
 
 async function generateFalImage(
@@ -58,9 +73,24 @@ async function generateFalImage(
   });
 
   if (!falConfig.ok) {
+    const openRouterKey = env.OPENROUTER_API_KEY?.trim();
+    if (!openRouterKey) {
+      return {
+        success: false,
+        error: falConfig.error,
+      };
+    }
+
+    const imageBytes = await generateOpenRouterImage({
+      apiKey: openRouterKey,
+      prompt,
+      model,
+      aspectRatio,
+    });
+    const image = await persistImageBytes(imageBytes, prompt, userId, "image");
     return {
-      success: false,
-      error: falConfig.error,
+      success: true,
+      image,
     };
   }
 

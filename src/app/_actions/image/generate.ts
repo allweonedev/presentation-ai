@@ -3,6 +3,7 @@
 import { utapi } from "@/app/api/uploadthing/core";
 import { env } from "@/env";
 import { requireOptionalIntegration } from "@/lib/env/optional-integrations";
+import { generateOpenRouterImage } from "@/lib/openrouter/images";
 import { auth } from "@/server/auth";
 import { db } from "@/server/db";
 import Together from "together-ai";
@@ -35,56 +36,68 @@ export async function generateImageAction(
       feature: "AI image generation",
     });
 
+    let imageBytes: Uint8Array;
+
     if (!togetherConfig.ok) {
-      return {
-        success: false,
-        error: togetherConfig.error,
+      const openRouterApiKey = env.OPENROUTER_API_KEY?.trim();
+      if (!openRouterApiKey) {
+        return {
+          success: false,
+          error: togetherConfig.error,
+        };
+      }
+
+      imageBytes = await generateOpenRouterImage({
+        apiKey: openRouterApiKey,
+        prompt,
+        model,
+        aspectRatio: "4:3",
+      });
+    } else {
+      const together = new Together({ apiKey: togetherConfig.value });
+
+      console.log(`Generating image with model: ${model}`);
+
+      // Generate the image using Together AI
+      const response = (await together.images.create({
+        model: model,
+        prompt: prompt,
+        width: 1024,
+        height: 768,
+        steps: model.includes("schnell") ? 4 : 28, // Fewer steps for schnell models
+        n: 1,
+      })) as unknown as {
+        id: string;
+        model: string;
+        object: string;
+        data: {
+          url: string;
+        }[];
       };
+
+      const imageUrl = response.data[0]?.url;
+
+      if (!imageUrl) {
+        throw new Error("Failed to generate image");
+      }
+
+      console.log(`Generated image URL: ${imageUrl}`);
+
+      // Download the image from Together AI URL
+      const imageResponse = await fetch(imageUrl);
+      if (!imageResponse.ok) {
+        throw new Error("Failed to download image from Together AI");
+      }
+
+      const imageBlob = await imageResponse.blob();
+      imageBytes = new Uint8Array(await imageBlob.arrayBuffer());
     }
-
-    const together = new Together({ apiKey: togetherConfig.value });
-
-    console.log(`Generating image with model: ${model}`);
-
-    // Generate the image using Together AI
-    const response = (await together.images.create({
-      model: model,
-      prompt: prompt,
-      width: 1024,
-      height: 768,
-      steps: model.includes("schnell") ? 4 : 28, // Fewer steps for schnell models
-      n: 1,
-    })) as unknown as {
-      id: string;
-      model: string;
-      object: string;
-      data: {
-        url: string;
-      }[];
-    };
-
-    const imageUrl = response.data[0]?.url;
-
-    if (!imageUrl) {
-      throw new Error("Failed to generate image");
-    }
-
-    console.log(`Generated image URL: ${imageUrl}`);
-
-    // Download the image from Together AI URL
-    const imageResponse = await fetch(imageUrl);
-    if (!imageResponse.ok) {
-      throw new Error("Failed to download image from Together AI");
-    }
-
-    const imageBlob = await imageResponse.blob();
-    const imageBuffer = await imageBlob.arrayBuffer();
 
     // Generate a filename based on the prompt
     const filename = `${prompt.substring(0, 20).replace(/[^a-z0-9]/gi, "_")}_${Date.now()}.png`;
 
     // Create a UTFile from the downloaded image
-    const utFile = new UTFile([new Uint8Array(imageBuffer)], filename);
+    const utFile = new UTFile([new Uint8Array(imageBytes)], filename);
 
     // Upload to UploadThing
     const uploadResult = await utapi.uploadFiles([utFile]);

@@ -134,6 +134,8 @@ Before you begin, ensure you have the following installed:
    OPENAI_API_KEY=""
    TOGETHER_AI_API_KEY=""
    FAL_API_KEY=""
+   # Optional: use OpenRouter for text and image generation instead of separate keys
+   OPENROUTER_API_KEY=""
 
    # File Upload Service
    UPLOADTHING_TOKEN=""
@@ -143,7 +145,7 @@ Before you begin, ensure you have the following installed:
    TAVILY_API_KEY=""
    ```
 
-   > 💡 **Tip**: Copy `.env.example` to `.env` and fill in your actual values. If you plan to use local text models through Ollama or LM Studio, you can run text generation without an `OPENAI_API_KEY`.
+   > 💡 **Tip**: Copy `.env.example` to `.env` and fill in your actual values. You can also set `OPENROUTER_API_KEY` instead of separate `OPENAI_API_KEY` and `FAL_API_KEY` / `TOGETHER_AI_API_KEY` keys, or use local text models through Ollama or LM Studio without an `OPENAI_API_KEY`.
 
 ### Database Setup
 

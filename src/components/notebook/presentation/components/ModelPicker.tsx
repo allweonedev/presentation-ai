@@ -83,9 +83,39 @@ const OPENAI_MODELS = [
   },
 ] as const;
 
+const OPENROUTER_MODELS = [
+  {
+    id: "openai/gpt-4.1-mini",
+    label: "OpenRouter: GPT-4.1-mini",
+    description: "Fast OpenRouter model for structured presentation generation",
+  },
+  {
+    id: "openai/gpt-4.1",
+    label: "OpenRouter: GPT-4.1",
+    description: "Stronger OpenRouter model for complex presentations",
+  },
+  {
+    id: "anthropic/claude-sonnet-4.6",
+    label: "OpenRouter: Claude Sonnet 4.6",
+    description: "Anthropic Claude Sonnet routed through OpenRouter",
+  },
+  {
+    id: "google/gemini-2.5-flash",
+    label: "OpenRouter: Gemini 2.5 Flash",
+    description: "Fast Gemini model routed through OpenRouter",
+  },
+] as const;
+
 function getOpenAIModel(modelId: string) {
   return (
     OPENAI_MODELS.find((model) => model.id === modelId) ?? OPENAI_MODELS[0]
+  );
+}
+
+function getOpenRouterModel(modelId: string) {
+  return (
+    OPENROUTER_MODELS.find((model) => model.id === modelId) ??
+    OPENROUTER_MODELS[0]
   );
 }
 
@@ -109,7 +139,11 @@ export function ModelPicker({
           modelId: savedModel.modelId || "gpt-4o-mini",
         });
         setModelProvider(
-          savedModel.modelProvider as "openai" | "ollama" | "lmstudio",
+          savedModel.modelProvider as
+            | "openai"
+            | "openrouter"
+            | "ollama"
+            | "lmstudio",
         );
         setModelId(savedModel.modelId);
       }
@@ -152,6 +186,10 @@ export function ModelPicker({
   });
 
   const getCurrentModelValue = () => {
+    if (modelProvider === "openrouter") {
+      return `openrouter-${getOpenRouterModel(modelId).id}`;
+    }
+
     if (modelProvider === "ollama") {
       return `ollama-${modelId}`;
     }
@@ -165,6 +203,14 @@ export function ModelPicker({
 
   const getCurrentModelOption = () => {
     const currentValue = getCurrentModelValue();
+
+    if (modelProvider === "openrouter") {
+      const currentModel = getOpenRouterModel(modelId);
+      return {
+        label: currentModel.label,
+        icon: Bot,
+      };
+    }
 
     if (modelProvider === "openai") {
       const currentModel = getOpenAIModel(modelId);
@@ -199,6 +245,19 @@ export function ModelPicker({
   };
 
   const handleModelChange = (value: string) => {
+    if (value.startsWith("openrouter-")) {
+      const selectedModelId = value.replace("openrouter-", "");
+      const selectedModel = getOpenRouterModel(selectedModelId);
+      modelPickerLogger.info("Selected OpenRouter model", {
+        modelProvider: "openrouter",
+        modelId: selectedModel.id,
+      });
+      setModelProvider("openrouter");
+      setModelId(selectedModel.id);
+      setSelectedModel("openrouter", selectedModel.id);
+      return;
+    }
+
     if (value.startsWith("openai-")) {
       const selectedModelId = value.replace("openai-", "");
       const selectedModel = getOpenAIModel(selectedModelId);
@@ -288,6 +347,27 @@ export function ModelPicker({
               </SelectItem>
             </SelectGroup>
           )}
+
+          <SelectGroup>
+            <SelectLabel>OpenRouter Models</SelectLabel>
+            {OPENROUTER_MODELS.map((model) => (
+              <SelectItem
+                key={model.id}
+                value={`openrouter-${model.id}`}
+                className="overflow-hidden"
+              >
+                <div className="flex min-w-0 max-w-full items-center gap-3">
+                  <Bot className="h-4 w-4 flex-shrink-0" />
+                  <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+                    <span className="truncate text-sm">{model.label}</span>
+                    <span className="line-clamp-2 whitespace-normal break-words text-xs leading-snug text-muted-foreground">
+                      {model.description}
+                    </span>
+                  </div>
+                </div>
+              </SelectItem>
+            ))}
+          </SelectGroup>
 
           <SelectGroup>
             <SelectLabel>Cloud Models</SelectLabel>

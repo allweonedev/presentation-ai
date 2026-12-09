@@ -135,6 +135,7 @@ Before you begin, ensure you have the following installed:
    TOGETHER_AI_API_KEY=""
    FAL_API_KEY=""
    # Optional: use OpenRouter for text and image generation instead of separate keys
+   # (FAL_API_KEY is still required for image-slide generation)
    OPENROUTER_API_KEY=""
 
    # File Upload Service
@@ -145,7 +146,7 @@ Before you begin, ensure you have the following installed:
    TAVILY_API_KEY=""
    ```
 
-   > 💡 **Tip**: Copy `.env.example` to `.env` and fill in your actual values. You can also set `OPENROUTER_API_KEY` instead of separate `OPENAI_API_KEY` and `FAL_API_KEY` / `TOGETHER_AI_API_KEY` keys, or use local text models through Ollama or LM Studio without an `OPENAI_API_KEY`.
+   > 💡 **Tip**: Copy `.env.example` to `.env` and fill in your actual values. You can also set `OPENROUTER_API_KEY` instead of separate `OPENAI_API_KEY` and `FAL_API_KEY` / `TOGETHER_AI_API_KEY` keys, or use local text models through Ollama or LM Studio without an `OPENAI_API_KEY`. Note that image-slide generation still requires `FAL_API_KEY`; OpenRouter covers the updated text and image actions but not the image-slide pipeline.
 
 ### Database Setup
 

@@ -115,16 +115,21 @@ export async function generateInfographicImageAction({
     });
 
     let imageBytes: Uint8Array;
+    let extension = "png";
+    let mimeType = "image/png";
     const falApiKey = env.FAL_API_KEY?.trim();
     const openRouterApiKey = env.OPENROUTER_API_KEY?.trim();
 
     if (!falApiKey && openRouterApiKey) {
-      imageBytes = await generateOpenRouterImage({
+      const generated = await generateOpenRouterImage({
         apiKey: openRouterApiKey,
         prompt: fullPrompt,
         model: actualModel,
         aspectRatio: "16:9",
       });
+      imageBytes = generated.bytes;
+      extension = generated.extension;
+      mimeType = generated.mimeType;
     } else {
       const result = await fal.subscribe(actualModel, {
         input: getFalImageGenerationInput({
@@ -153,8 +158,10 @@ export async function generateInfographicImageAction({
       imageBytes = new Uint8Array(await imageBlob.arrayBuffer());
     }
 
-    const filename = `infographic_${Date.now()}.png`;
-    const utFile = new UTFile([new Uint8Array(imageBytes)], filename);
+    const filename = `infographic_${Date.now()}.${extension}`;
+    const utFile = new UTFile([new Uint8Array(imageBytes)], filename, {
+      type: mimeType,
+    });
     const uploadResult = await utapi.uploadFiles([utFile]);
     const permanentUrl = uploadResult[0]?.data?.ufsUrl;
 

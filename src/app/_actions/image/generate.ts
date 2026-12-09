@@ -37,6 +37,8 @@ export async function generateImageAction(
     });
 
     let imageBytes: Uint8Array;
+    let extension = "png";
+    let mimeType = "image/png";
 
     if (!togetherConfig.ok) {
       const openRouterApiKey = env.OPENROUTER_API_KEY?.trim();
@@ -47,12 +49,15 @@ export async function generateImageAction(
         };
       }
 
-      imageBytes = await generateOpenRouterImage({
+      const generated = await generateOpenRouterImage({
         apiKey: openRouterApiKey,
         prompt,
         model,
         aspectRatio: "4:3",
       });
+      imageBytes = generated.bytes;
+      extension = generated.extension;
+      mimeType = generated.mimeType;
     } else {
       const together = new Together({ apiKey: togetherConfig.value });
 
@@ -94,10 +99,12 @@ export async function generateImageAction(
     }
 
     // Generate a filename based on the prompt
-    const filename = `${prompt.substring(0, 20).replace(/[^a-z0-9]/gi, "_")}_${Date.now()}.png`;
+    const filename = `${prompt.substring(0, 20).replace(/[^a-z0-9]/gi, "_")}_${Date.now()}.${extension}`;
 
     // Create a UTFile from the downloaded image
-    const utFile = new UTFile([new Uint8Array(imageBytes)], filename);
+    const utFile = new UTFile([new Uint8Array(imageBytes)], filename, {
+      type: mimeType,
+    });
 
     // Upload to UploadThing
     const uploadResult = await utapi.uploadFiles([utFile]);

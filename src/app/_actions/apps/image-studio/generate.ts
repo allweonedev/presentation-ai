@@ -20,9 +20,13 @@ async function persistImageBytes(
   prompt: string,
   userId: string,
   filePrefix: string,
+  extension = "png",
+  mimeType = "image/png",
 ) {
-  const filename = `${filePrefix}_${Date.now()}.png`;
-  const utFile = new UTFile([new Uint8Array(imageBytes)], filename);
+  const filename = `${filePrefix}_${Date.now()}.${extension}`;
+  const utFile = new UTFile([new Uint8Array(imageBytes)], filename, {
+    type: mimeType,
+  });
   const uploadResult = await utapi.uploadFiles([utFile]);
 
   if (!uploadResult[0]?.data?.ufsUrl) {
@@ -81,13 +85,20 @@ async function generateFalImage(
       };
     }
 
-    const imageBytes = await generateOpenRouterImage({
+    const generated = await generateOpenRouterImage({
       apiKey: openRouterKey,
       prompt,
       model,
       aspectRatio,
     });
-    const image = await persistImageBytes(imageBytes, prompt, userId, "image");
+    const image = await persistImageBytes(
+      generated.bytes,
+      prompt,
+      userId,
+      "image",
+      generated.extension,
+      generated.mimeType,
+    );
     return {
       success: true,
       image,

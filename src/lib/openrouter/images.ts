@@ -28,9 +28,29 @@ export function resolveOpenRouterImageModel(model?: string): string {
 }
 
 type OpenRouterImageResponse = {
-  data?: Array<{ b64_json?: string; url?: string }>;
+  data?: Array<{ b64_json?: string; url?: string; media_type?: string }>;
   error?: { message?: string };
 };
+
+export type OpenRouterImageResult = {
+  bytes: Uint8Array;
+  extension: "png" | "jpg" | "webp";
+  mimeType: string;
+};
+
+function formatFromMediaType(mediaType?: string | null): {
+  extension: "png" | "jpg" | "webp";
+  mimeType: string;
+} {
+  const normalized = mediaType?.split(";")[0]?.trim().toLowerCase();
+  if (normalized === "image/jpeg" || normalized === "image/jpg") {
+    return { extension: "jpg", mimeType: "image/jpeg" };
+  }
+  if (normalized === "image/webp") {
+    return { extension: "webp", mimeType: "image/webp" };
+  }
+  return { extension: "png", mimeType: "image/png" };
+}
 
 export async function generateOpenRouterImage({
   apiKey,
@@ -42,7 +62,7 @@ export async function generateOpenRouterImage({
   prompt: string;
   model?: string;
   aspectRatio?: ImageAspectRatio;
-}): Promise<Uint8Array> {
+}): Promise<OpenRouterImageResult> {
   const response = await fetch(OPENROUTER_IMAGES_URL, {
     method: "POST",
     headers: {
@@ -72,7 +92,10 @@ export async function generateOpenRouterImage({
   const entry = result.data?.[0];
 
   if (entry?.b64_json) {
-    return Uint8Array.from(Buffer.from(entry.b64_json, "base64"));
+    return {
+      bytes: Uint8Array.from(Buffer.from(entry.b64_json, "base64")),
+      ...formatFromMediaType(entry.media_type),
+    };
   }
 
   if (entry?.url) {
@@ -82,7 +105,13 @@ export async function generateOpenRouterImage({
     if (!imageResponse.ok) {
       throw new Error("Failed to download image from OpenRouter");
     }
-    return new Uint8Array(await imageResponse.arrayBuffer());
+    const format = formatFromMediaType(
+      entry.media_type ?? imageResponse.headers.get("content-type"),
+    );
+    return {
+      bytes: new Uint8Array(await imageResponse.arrayBuffer()),
+      ...format,
+    };
   }
 
   throw new Error("OpenRouter did not return an image");

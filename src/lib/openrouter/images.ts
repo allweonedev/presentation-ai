@@ -41,15 +41,58 @@ export type OpenRouterImageResult = {
 function formatFromMediaType(mediaType?: string | null): {
   extension: "png" | "jpg" | "webp";
   mimeType: string;
-} {
+} | null {
   const normalized = mediaType?.split(";")[0]?.trim().toLowerCase();
+  if (normalized === "image/png") {
+    return { extension: "png", mimeType: "image/png" };
+  }
   if (normalized === "image/jpeg" || normalized === "image/jpg") {
     return { extension: "jpg", mimeType: "image/jpeg" };
   }
   if (normalized === "image/webp") {
     return { extension: "webp", mimeType: "image/webp" };
   }
-  return { extension: "png", mimeType: "image/png" };
+  return null;
+}
+
+function formatFromBytes(bytes: Uint8Array): {
+  extension: "png" | "jpg" | "webp";
+  mimeType: string;
+} {
+  if (
+    bytes.length >= 8 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47 &&
+    bytes[4] === 0x0d &&
+    bytes[5] === 0x0a &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0x0a
+  ) {
+    return { extension: "png", mimeType: "image/png" };
+  }
+
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return { extension: "jpg", mimeType: "image/jpeg" };
+  }
+
+  if (
+    bytes.length >= 12 &&
+    String.fromCharCode(...bytes.slice(0, 4)) === "RIFF" &&
+    String.fromCharCode(...bytes.slice(8, 12)) === "WEBP"
+  ) {
+    return { extension: "webp", mimeType: "image/webp" };
+  }
+
+  throw new Error("OpenRouter returned an unsupported or unrecognized image format");
+}
+
+function resolveImageFormat(
+  bytes: Uint8Array,
+  mediaType?: string | null,
+): { extension: "png" | "jpg" | "webp"; mimeType: string } {
+  return formatFromMediaType(mediaType) ?? formatFromBytes(bytes);
 }
 
 export async function generateOpenRouterImage({
@@ -92,9 +135,10 @@ export async function generateOpenRouterImage({
   const entry = result.data?.[0];
 
   if (entry?.b64_json) {
+    const bytes = Uint8Array.from(Buffer.from(entry.b64_json, "base64"));
     return {
-      bytes: Uint8Array.from(Buffer.from(entry.b64_json, "base64")),
-      ...formatFromMediaType(entry.media_type),
+      bytes,
+      ...resolveImageFormat(bytes, entry.media_type),
     };
   }
 
@@ -105,12 +149,10 @@ export async function generateOpenRouterImage({
     if (!imageResponse.ok) {
       throw new Error("Failed to download image from OpenRouter");
     }
-    const format = formatFromMediaType(
-      entry.media_type ?? imageResponse.headers.get("content-type"),
-    );
+    const bytes = new Uint8Array(await imageResponse.arrayBuffer());
     return {
-      bytes: new Uint8Array(await imageResponse.arrayBuffer()),
-      ...format,
+      bytes,
+      ...resolveImageFormat(bytes, entry.media_type ?? imageResponse.headers.get("content-type")),
     };
   }
 

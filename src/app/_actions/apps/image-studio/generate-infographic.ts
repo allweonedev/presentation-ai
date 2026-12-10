@@ -10,6 +10,7 @@ import {
   type ImageModelList,
 } from "@/constants/image-models";
 import { env } from "@/env";
+import { generateOpenRouterImage } from "@/lib/openrouter/images";
 import { logger } from "@/lib/observability/server/logger";
 import { auth } from "@/server/auth";
 import { db } from "@/server/db";
@@ -113,33 +114,54 @@ export async function generateInfographicImageAction({
       "allweone.server.image_generation.model": actualModel,
     });
 
-    const result = await fal.subscribe(actualModel, {
-      input: getFalImageGenerationInput({
-        model: actualModel,
+    let imageBytes: Uint8Array;
+    let extension = "png";
+    let mimeType = "image/png";
+    const falApiKey = env.FAL_API_KEY?.trim();
+    const openRouterApiKey = env.OPENROUTER_API_KEY?.trim();
+
+    if (!falApiKey && openRouterApiKey) {
+      const generated = await generateOpenRouterImage({
+        apiKey: openRouterApiKey,
         prompt: fullPrompt,
+        model: actualModel,
         aspectRatio: "16:9",
-      }),
-    });
+      });
+      imageBytes = generated.bytes;
+      extension = generated.extension;
+      mimeType = generated.mimeType;
+    } else {
+      const result = await fal.subscribe(actualModel, {
+        input: getFalImageGenerationInput({
+          model: actualModel,
+          prompt: fullPrompt,
+          aspectRatio: "16:9",
+        }),
+      });
 
-    const imageUrl = result.data?.images?.[0]?.url;
+      const imageUrl = result.data?.images?.[0]?.url;
 
-    if (!imageUrl) {
-      throw new Error("Failed to generate infographic");
+      if (!imageUrl) {
+        throw new Error("Failed to generate infographic");
+      }
+
+      span.event("allweone.server.image_generation.image_ready", {
+        "allweone.server.image_generation.source_url_available": true,
+      });
+
+      const imageResponse = await fetch(imageUrl);
+      if (!imageResponse.ok) {
+        throw new Error("Failed to download generated infographic");
+      }
+
+      const imageBlob = await imageResponse.blob();
+      imageBytes = new Uint8Array(await imageBlob.arrayBuffer());
     }
 
-    span.event("allweone.server.image_generation.image_ready", {
-      "allweone.server.image_generation.source_url_available": true,
+    const filename = `infographic_${Date.now()}.${extension}`;
+    const utFile = new UTFile([new Uint8Array(imageBytes)], filename, {
+      type: mimeType,
     });
-
-    const imageResponse = await fetch(imageUrl);
-    if (!imageResponse.ok) {
-      throw new Error("Failed to download generated infographic");
-    }
-
-    const imageBlob = await imageResponse.blob();
-    const imageBuffer = await imageBlob.arrayBuffer();
-    const filename = `infographic_${Date.now()}.png`;
-    const utFile = new UTFile([new Uint8Array(imageBuffer)], filename);
     const uploadResult = await utapi.uploadFiles([utFile]);
     const permanentUrl = uploadResult[0]?.data?.ufsUrl;
 

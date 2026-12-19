@@ -39,7 +39,7 @@ async function downloadImage(url: string, hosts: string) {
     signal: AbortSignal.timeout(60000),
   });
   if (result.status === 410) {
-    await result.body?.cancel();
+    void result.body?.cancel().catch(() => undefined);
     return null;
   }
   if (!result.ok || !result.body) throw Error("Download failed");
@@ -104,7 +104,7 @@ export async function generatePixelRouterImage(
     });
     for (;;) {
       if (!response.ok) {
-        await response.body?.cancel();
+        void response.body?.cancel().catch(() => undefined);
         const reason: Record<number, string> = {
           400: "Check the prompt and model settings",
           401: "Check the server key",

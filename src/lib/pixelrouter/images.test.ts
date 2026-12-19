@@ -55,12 +55,19 @@ test("rejects unconfigured calls", async () => {
   );
 });
 
-test("distinguishes a rejected POST from an uncertain submission", async (t) => {
-  const mock = t.mock.method(
-    globalThis,
-    "fetch",
-    async () => new Response(null, { status: 402 }),
+function brokenBody(status: number) {
+  return new Response(
+    new ReadableStream({
+      cancel() {
+        throw new Error("Connection lost after headers");
+      },
+    }),
+    { status },
   );
+}
+
+test("distinguishes a rejected POST from an uncertain submission", async (t) => {
+  const mock = t.mock.method(globalThis, "fetch", async () => brokenBody(402));
   const submit = () =>
     generatePixelRouterImage(
       "pr_live_fixture",
@@ -118,7 +125,9 @@ test("expired links cannot be renewed, but temporary delivery failures allow ret
   t.mock.method(globalThis, "fetch", async (url: string, opts: RequestInit) => {
     if (url === "https://example.org/image") {
       assert.equal(opts.headers, undefined);
-      return new Response(null, { status: submissions === 2 ? 410 : 503 });
+      return submissions === 2
+        ? brokenBody(410)
+        : new Response(null, { status: 503 });
     }
     submissions++;
     assert.equal(new Headers(opts.headers).get("Idempotency-Key"), "recover");

@@ -4,7 +4,10 @@ import { useSession } from "next-auth/react";
 import { useState } from "react";
 import { toast } from "sonner";
 
-import { generateImageAction } from "@/app/_actions/apps/image-studio/generate";
+import {
+  generateImageAction,
+  preparePixelRouterImage,
+} from "@/app/_actions/apps/image-studio/generate";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -70,7 +73,7 @@ function GenerateImageDialogContent({
     setIsGenerating(true);
 
     try {
-      // Keep only a digest and a random request ID across dialog closes and reloads.
+      // Keep only a digest and a signed request ticket across dialog closes and reloads.
       let slot: string | undefined;
       let request: string | undefined;
       if (selectedModel === "pixelrouter/auto") {
@@ -83,7 +86,9 @@ function GenerateImageDialogContent({
           Array.from(new Uint8Array(digest), (byte) =>
             byte.toString(16).padStart(2, "0"),
           ).join("");
-        request = sessionStorage.getItem(slot) ?? crypto.randomUUID();
+        request =
+          sessionStorage.getItem(slot) ??
+          (await preparePixelRouterImage(prompt, "16:9"));
         sessionStorage.setItem(slot, request);
       }
       const result = await generateImageAction(

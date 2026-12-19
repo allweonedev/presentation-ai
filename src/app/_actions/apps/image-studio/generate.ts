@@ -17,7 +17,12 @@ import {
 import { auth } from "@/server/auth";
 import { db } from "@/server/db";
 import { fal } from "@fal-ai/client";
-import { createHash } from "node:crypto";
+import {
+  createHash,
+  createHmac,
+  randomUUID,
+  timingSafeEqual,
+} from "node:crypto";
 import { UTFile } from "uploadthing/server";
 
 async function persistImageBytes(
@@ -39,14 +44,32 @@ async function persistImageBytes(
     throw new Error("Failed to upload generated image");
   }
 
-  return db.generatedImage.create({
-    data: {
-      ...(imageId && { id: imageId }),
-      url: uploadResult[0].data.ufsUrl,
-      prompt,
-      userId,
-    },
-  });
+  const upload = uploadResult[0].data;
+  try {
+    return await db.generatedImage.create({
+      data: {
+        ...(imageId && { id: imageId }),
+        url: upload.ufsUrl,
+        prompt,
+        userId,
+      },
+    });
+  } catch (error) {
+    if (!imageId) throw error;
+    // An insert can commit despite a lost response. Check before deleting.
+    const saved = await db.generatedImage.findUnique({
+      where: { id: imageId },
+    });
+    if (saved?.url !== upload.ufsUrl) {
+      await utapi
+        .deleteFiles(upload.key)
+        .catch(() =>
+          console.warn("Pixel Router upload cleanup failed", upload.key),
+        );
+    }
+    if (saved?.userId === userId) return saved;
+    throw error;
+  }
 }
 
 async function persistGeneratedImage(
@@ -133,6 +156,37 @@ async function generateFalImage(
   };
 }
 
+// Pin the configured model before the first billable request. The browser
+// keeps this signed ticket through a lost response or a change of defaults.
+function signature(
+  user: string,
+  prompt: string,
+  ratio: string,
+  payload: string,
+) {
+  const secret = env.NEXTAUTH_SECRET || env.PIXELROUTER_API_KEY;
+  if (!secret) throw Error("Missing Pixel Router configuration");
+  return createHmac("sha256", secret)
+    .update(JSON.stringify(["pixelrouter", user, prompt, ratio, payload]))
+    .digest();
+}
+
+export async function preparePixelRouterImage(
+  prompt: string,
+  ratio: ImageAspectRatio,
+) {
+  const session = await auth();
+  if (!session?.user?.isAdmin || !session.user.id)
+    throw Error("Admin access required");
+  const model = env.PIXELROUTER_IMAGE_MODEL?.trim() || "bytedance/seedream-5-5";
+  const payload = randomUUID() + ":" + model;
+  return (
+    signature(session.user.id, prompt, ratio, payload).toString("hex") +
+    ":" +
+    payload
+  );
+}
+
 export async function generateImageAction(
   prompt: string,
   model: ImageModelList | "pixelrouter/auto" = DEFAULT_IMAGE_MODEL,
@@ -151,12 +205,22 @@ export async function generateImageAction(
   try {
     const actualModel = session.user.isAdmin ? model : DEFAULT_IMAGE_MODEL;
     if (actualModel === "pixelrouter/auto") {
+      const ticket = pixelRouterRequestId ?? "";
+      const payload = ticket.slice(65);
       if (
-        !pixelRouterRequestId ||
-        !/^[a-f0-9-]{36}$/.test(pixelRouterRequestId)
+        !/^[a-f0-9]{64}:[a-f0-9-]{36}:.+$/.test(ticket) ||
+        !timingSafeEqual(
+          signature(session.user.id, prompt, aspectRatio, payload),
+          Buffer.from(ticket.slice(0, 64), "hex"),
+        )
       ) {
-        return { success: false, error: "Missing editor request ID" };
+        return {
+          success: false,
+          error:
+            "Invalid recovery ticket. Check Pixel Router activity before retrying.",
+        };
       }
+      const originalModel = payload.slice(37);
       // Bind recovery to the authenticated admin. Don't accept user-provided job IDs.
       const imageId =
         "pr_" +
@@ -172,7 +236,7 @@ export async function generateImageAction(
         env.PIXELROUTER_API_KEY?.trim() ?? "",
         prompt,
         aspectRatio,
-        env.PIXELROUTER_IMAGE_MODEL?.trim() || "bytedance/seedream-5-5",
+        originalModel,
         imageId,
         env.PIXELROUTER_MEDIA_HOSTS ?? "",
       );

@@ -216,7 +216,7 @@ export function SharedGenerateControls({
             "deliveryFailed" in result && !!result.deliveryFailed;
           if (
             retryDownload ||
-            ("invalidTicket" in result && result.invalidTicket)
+            ("restartRequired" in result && result.restartRequired)
           ) {
             setRecovery({
               identity,

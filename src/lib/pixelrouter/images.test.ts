@@ -1,4 +1,9 @@
-import { generatePixelRouterImage, PixelRouterDeliveryError } from "./images";
+import {
+  generatePixelRouterImage,
+  PixelRouterDeliveryError,
+  PixelRouterJobFailed,
+  PixelRouterRejection,
+} from "./images";
 import assert from "node:assert/strict";
 import test from "node:test";
 test("polls without resubmitting and downloads without credentials", async (t) => {
@@ -64,7 +69,12 @@ test("distinguishes a rejected POST from an uncertain submission", async (t) => 
       "auto",
       "retry-id",
     );
-  await assert.rejects(submit(), /HTTP 402.*balance/);
+  await assert.rejects(
+    submit(),
+    (error) =>
+      error instanceof PixelRouterRejection &&
+      /HTTP 402.*balance/.test(error.message),
+  );
   mock.mock.mockImplementation(async () => new Response(null, { status: 503 }));
   await assert.rejects(submit(), /idempotency key retry-id/);
 });
@@ -138,4 +148,32 @@ test("expired delivery stays distinct from a rejected or uncertain paid job", as
     );
     assert.equal(submissions, attempt);
   }
+});
+
+test("a failed job keeps its ID and requires a confirmed restart", async (t) => {
+  const id = "live_" + "2".repeat(36);
+  const job = { id, sandbox: false, status: "failed" };
+  let calls = 0;
+  t.mock.method(globalThis, "fetch", async (url: string, opts: RequestInit) => {
+    calls++;
+    if (calls === 2) {
+      assert.equal(opts.method, "POST");
+      return Response.json({
+        ...job,
+        status: "pending",
+        retry_after_seconds: 1,
+      });
+    }
+    if (calls === 3) assert.ok(url.endsWith("/" + id));
+    return Response.json(job);
+  });
+  // Both a replayed terminal receipt and a failed poll represent an accepted job.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await assert.rejects(
+      generatePixelRouterImage("pr_live_fixture", "lake", "16:9"),
+      (error) =>
+        error instanceof PixelRouterJobFailed && error.message.includes(id),
+    );
+  }
+  assert.equal(calls, 3);
 });

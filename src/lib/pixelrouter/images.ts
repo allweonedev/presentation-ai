@@ -2,6 +2,7 @@ const api = "https://pixelrouter.ai/v1";
 const seedreamHost = "ark-acg-ap-southeast-1.tos-ap-southeast-1.volces.com";
 
 export class PixelRouterRejection extends Error {}
+export class PixelRouterJobFailed extends Error {}
 export class PixelRouterDeliveryError extends Error {}
 
 async function downloadImage(url: string, hosts: string) {
@@ -134,11 +135,7 @@ export async function generatePixelRouterImage(
         }
       }
       if (job.status === "failed")
-        throw new PixelRouterRejection(
-          "Pixel Router job " +
-            id +
-            " failed. Check activity before starting another.",
-        );
+        throw new PixelRouterJobFailed("Pixel Router job " + id + " failed.");
       if (!["pending", "unknown"].includes(job.status)) throw Error();
       const ms =
         Math.max(
@@ -160,6 +157,7 @@ export async function generatePixelRouterImage(
   } catch (error) {
     if (
       error instanceof PixelRouterRejection ||
+      error instanceof PixelRouterJobFailed ||
       error instanceof PixelRouterDeliveryError
     )
       throw error;

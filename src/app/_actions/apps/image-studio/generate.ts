@@ -13,6 +13,7 @@ import { generateOpenRouterImage } from "@/lib/openrouter/images";
 import {
   generatePixelRouterImage,
   PixelRouterDeliveryError,
+  PixelRouterJobFailed,
   PixelRouterRejection,
 } from "@/lib/pixelrouter/images";
 import { issueTicket, ticketModel } from "@/lib/pixelrouter/tickets";
@@ -203,7 +204,7 @@ export async function generateImageAction(
       if (!originalModel) {
         return {
           success: false,
-          invalidTicket: true,
+          restartRequired: true,
           error: "This request can no longer be verified.",
         };
       }
@@ -252,6 +253,9 @@ export async function generateImageAction(
   } catch (error) {
     if (error instanceof PixelRouterDeliveryError) {
       return { success: false, error: error.message, deliveryFailed: true };
+    }
+    if (error instanceof PixelRouterJobFailed) {
+      return { success: false, error: error.message, restartRequired: true };
     }
     if (error instanceof PixelRouterRejection) {
       return { success: false, error: error.message, rejected: true };

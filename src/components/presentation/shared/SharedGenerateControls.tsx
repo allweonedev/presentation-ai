@@ -142,9 +142,11 @@ export function SharedGenerateControls({
     return buildPresentationThemedImagePrompt(styledPrompt, currentTheme);
   };
 
-  // Get cached images for current prompt
-  const cacheKey = newPrompt.trim() ? buildFullPrompt() : "";
-  const lastGeneratedImages = cacheKey
+  const fullPrompt = newPrompt.trim() ? buildFullPrompt() : "";
+  // A Pixel Router preview belongs to the same user, prompt and ratio as its ticket.
+  const identity = JSON.stringify([session?.user?.id, fullPrompt, aspectRatio]);
+  const cacheKey = router ? "pixelrouter:" + identity : "prompt:" + fullPrompt;
+  const lastGeneratedImages = fullPrompt
     ? (generatedImageCache[cacheKey] ?? [])
     : [];
 
@@ -155,19 +157,16 @@ export function SharedGenerateControls({
     }
   }, [initialPrompt]);
 
-  const identity = JSON.stringify([session?.user?.id, cacheKey, aspectRatio]);
   const restart =
     router && recovery?.identity === identity ? recovery : undefined;
 
   const handleGenerateClick = async (startOver = false) => {
-    if (!newPrompt.trim()) return;
+    if (!fullPrompt) return;
 
     setLocalError(null);
     setIsGenerating(true);
 
     try {
-      const fullPrompt = buildFullPrompt();
-
       if (router) {
         const digest = await crypto.subtle.digest(
           "SHA-256",
@@ -211,7 +210,7 @@ export function SharedGenerateControls({
         // Another control may have recovered or replaced this ticket while we waited.
         if (sessionStorage.getItem(slot) !== ticket) return;
         if (result.success && "image" in result && result.image) {
-          setGeneratedImageCache(fullPrompt, [result.image]);
+          setGeneratedImageCache(cacheKey, [result.image]);
           onImagesGenerated?.([result.image]);
         } else {
           const retryDownload =
@@ -263,7 +262,7 @@ export function SharedGenerateControls({
       }
 
       if (successfulImages.length > 0) {
-        setGeneratedImageCache(fullPrompt, successfulImages);
+        setGeneratedImageCache(cacheKey, successfulImages);
         onImagesGenerated?.(successfulImages);
       } else {
         setLocalError(firstError ?? "Failed to generate images");

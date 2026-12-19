@@ -208,6 +208,8 @@ export function SharedGenerateControls({
           aspectRatio,
           ticket,
         );
+        // Another control may have recovered or replaced this ticket while we waited.
+        if (sessionStorage.getItem(slot) !== ticket) return;
         if (result.success && "image" in result && result.image) {
           setGeneratedImageCache(fullPrompt, [result.image]);
           onImagesGenerated?.([result.image]);

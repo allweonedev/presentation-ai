@@ -159,6 +159,19 @@ async function generateFalImage(
   };
 }
 
+// A session can outlive a role change. Recheck on both ticket issuance and use.
+async function isCurrentAdmin(id: string) {
+  try {
+    const user = await db.user.findUnique({
+      where: { id },
+      select: { role: true },
+    });
+    return user?.role === "ADMIN";
+  } catch {
+    throw new Error("Unable to verify admin access. Please try again.");
+  }
+}
+
 function ticketScope(user: string, prompt: string, ratio: ImageAspectRatio) {
   return {
     user,
@@ -174,7 +187,11 @@ export async function preparePixelRouterImage(
   ratio: ImageAspectRatio,
 ) {
   const session = await auth();
-  if (!session?.user?.isAdmin || !session.user.id)
+  if (
+    !session?.user?.isAdmin ||
+    !session.user.id ||
+    !(await isCurrentAdmin(session.user.id))
+  )
     throw Error("Admin access required");
   const model = env.PIXELROUTER_IMAGE_MODEL?.trim() || "bytedance/seedream-5-5";
   return issueTicket(ticketScope(session.user.id, prompt, ratio), model);
@@ -197,7 +214,7 @@ export async function generateImageAction(
 
   try {
     if (model === "pixelrouter/auto") {
-      if (!session.user.isAdmin)
+      if (!session.user.isAdmin || !(await isCurrentAdmin(session.user.id)))
         return { success: false, error: "Admin access required" };
       const scope = ticketScope(session.user.id, prompt, aspectRatio);
       const originalModel = ticketModel(scope, pixelRouterRequestId ?? "");

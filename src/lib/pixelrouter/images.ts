@@ -3,7 +3,21 @@ const seedreamHost = "ark-acg-ap-southeast-1.tos-ap-southeast-1.volces.com";
 
 export class PixelRouterRejection extends Error {}
 export class PixelRouterJobFailed extends Error {}
-export class PixelRouterDeliveryError extends Error {}
+export class PixelRouterDeliveryError extends Error {
+  constructor(
+    id: string,
+    readonly expired: boolean,
+  ) {
+    super(
+      "Pixel Router job " +
+        id +
+        " completed, but " +
+        (expired
+          ? "its download link expired. Retrying cannot renew it."
+          : "the image is unavailable. Retry the download for this job."),
+    );
+  }
+}
 
 async function downloadImage(url: string, hosts: string) {
   const target = new URL(url);
@@ -24,6 +38,10 @@ async function downloadImage(url: string, hosts: string) {
     redirect: "error",
     signal: AbortSignal.timeout(60000),
   });
+  if (result.status === 410) {
+    await result.body?.cancel();
+    return null;
+  }
   if (!result.ok || !result.body) throw Error("Download failed");
   const reader = result.body.getReader();
   let size = 0;
@@ -118,21 +136,23 @@ export async function generatePixelRouterImage(
           job.cost_usd > limit
         )
           throw Error();
-        try {
-          if (
-            typeof job.output !== "string" ||
-            !job.output.startsWith("https://")
-          )
-            throw Error("Missing image");
-          const image = await downloadImage(job.output, hosts);
-          return { ...image, jobId: id };
-        } catch {
+        if (
+          typeof job.output !== "string" ||
+          !job.output.startsWith("https://")
+        ) {
           throw new PixelRouterDeliveryError(
-            "Pixel Router job " +
-              id +
-              " completed, but the image is unavailable. The link may have expired.",
+            id,
+            job.error === "This temporary media link expired.",
           );
         }
+        let image;
+        try {
+          image = await downloadImage(job.output, hosts);
+        } catch {
+          throw new PixelRouterDeliveryError(id, false);
+        }
+        if (!image) throw new PixelRouterDeliveryError(id, true);
+        return { ...image, jobId: id };
       }
       if (job.status === "failed")
         throw new PixelRouterJobFailed("Pixel Router job " + id + " failed.");

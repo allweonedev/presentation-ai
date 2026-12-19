@@ -113,12 +113,12 @@ test("replays the same token and never fetches an unapproved host", async (t) =>
   assert.deepEqual(keys, ["same-token", "same-token"]);
 });
 
-test("expired delivery stays distinct from a rejected or uncertain paid job", async (t) => {
+test("expired links cannot be renewed, but temporary delivery failures allow retry", async (t) => {
   let submissions = 0;
   t.mock.method(globalThis, "fetch", async (url: string, opts: RequestInit) => {
     if (url === "https://example.org/image") {
       assert.equal(opts.headers, undefined);
-      return new Response(null, { status: 410 });
+      return new Response(null, { status: submissions === 2 ? 410 : 503 });
     }
     submissions++;
     assert.equal(new Headers(opts.headers).get("Idempotency-Key"), "recover");
@@ -134,7 +134,7 @@ test("expired delivery stays distinct from a rejected or uncertain paid job", as
         : { output: "https://example.org/image" }),
     });
   });
-  for (let attempt = 1; attempt <= 2; attempt++) {
+  for (let attempt = 1; attempt <= 3; attempt++) {
     await assert.rejects(
       generatePixelRouterImage(
         "pr_live_fixture",
@@ -144,7 +144,12 @@ test("expired delivery stays distinct from a rejected or uncertain paid job", as
         "recover",
         "example.org",
       ),
-      PixelRouterDeliveryError,
+      (error) =>
+        error instanceof PixelRouterDeliveryError &&
+        error.expired === attempt < 3 &&
+        (attempt < 3
+          ? /cannot renew/.test(error.message)
+          : /Retry the download/.test(error.message)),
     );
     assert.equal(submissions, attempt);
   }

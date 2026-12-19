@@ -268,10 +268,13 @@ export async function generateImageAction(
       aspectRatio,
     );
   } catch (error) {
-    if (error instanceof PixelRouterDeliveryError) {
+    if (error instanceof PixelRouterDeliveryError && !error.expired) {
       return { success: false, error: error.message, deliveryFailed: true };
     }
-    if (error instanceof PixelRouterJobFailed) {
+    if (
+      error instanceof PixelRouterJobFailed ||
+      error instanceof PixelRouterDeliveryError
+    ) {
       return { success: false, error: error.message, restartRequired: true };
     }
     if (error instanceof PixelRouterRejection) {

@@ -29,7 +29,8 @@ async function downloadImage(url: string, hosts: string) {
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
-    if ((size += value.length) > 16 * 1024 * 1024) {
+    size += value.length;
+    if (size > 16 * 1024 * 1024) {
       await reader.cancel();
       throw Error("Image exceeds 16 MiB");
     }

@@ -5,7 +5,10 @@ import { useSession } from "next-auth/react";
 import { useEffect, useMemo, useState } from "react";
 
 import { type Image as GeneratedImage } from "@/app/_actions/apps/image-studio/fetch";
-import { generateImageAction } from "@/app/_actions/apps/image-studio/generate";
+import {
+  generateImageAction,
+  preparePixelRouterImage,
+} from "@/app/_actions/apps/image-studio/generate";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -114,6 +117,14 @@ export function SharedGenerateControls({
   const [aspectRatio, setAspectRatio] = useState<ImageAspectRatio>("16:9");
   const [imageCount, setImageCount] = useState(1);
 
+  // Keep this opt-in local. The global model also drives automatic slide generation.
+  const [pixelRouterSelected, setPixelRouterSelected] = useState(false);
+  const [invalid, setInvalid] = useState<{
+    identity: string;
+    ticket: string;
+  }>();
+  const router = pixelRouterSelected && session?.user?.isAdmin === true;
+
   const buildStyledPrompt = () => {
     const styleSuffix =
       ART_STYLES.find((s) => s.id === selectedStyle)?.value || "";
@@ -142,6 +153,10 @@ export function SharedGenerateControls({
     }
   }, [initialPrompt]);
 
+  const identity = JSON.stringify([session?.user?.id, cacheKey, aspectRatio]);
+  const restart =
+    router && invalid?.identity === identity ? invalid : undefined;
+
   const handleGenerateClick = async () => {
     if (!newPrompt.trim()) return;
 
@@ -150,6 +165,59 @@ export function SharedGenerateControls({
 
     try {
       const fullPrompt = buildFullPrompt();
+
+      if (router) {
+        const digest = await crypto.subtle.digest(
+          "SHA-256",
+          new TextEncoder().encode(identity),
+        );
+        const slot =
+          "pixelrouter:" +
+          Array.from(new Uint8Array(digest), (b) =>
+            b.toString(16).padStart(2, "0"),
+          ).join("");
+        const previous = sessionStorage.getItem(slot);
+        if (restart) {
+          if (previous !== restart.ticket) {
+            setInvalid(undefined);
+            throw Error(
+              "Recovery changed. Retry to check the current request.",
+            );
+          }
+          if (
+            !window.confirm(
+              "Have you checked Pixel Router activity? Starting over may charge you again.",
+            )
+          )
+            return;
+        }
+        const ticket =
+          previous && !restart
+            ? previous
+            : await preparePixelRouterImage(fullPrompt, aspectRatio);
+        if (sessionStorage.getItem(slot) !== previous)
+          throw Error("Another request is active. Retry to recover it.");
+        sessionStorage.setItem(slot, ticket);
+        setInvalid(undefined);
+        const result = await generateImageAction(
+          fullPrompt,
+          "pixelrouter/auto",
+          aspectRatio,
+          ticket,
+        );
+        if (result.success && "image" in result && result.image) {
+          setGeneratedImageCache(fullPrompt, [result.image]);
+          onImagesGenerated?.([result.image]);
+        } else {
+          if ("invalidTicket" in result && result.invalidTicket)
+            setInvalid({ identity, ticket });
+          setLocalError(result.error ?? "Failed to generate image");
+          if (!("rejected" in result && result.rejected)) return;
+        }
+        if (sessionStorage.getItem(slot) === ticket)
+          sessionStorage.removeItem(slot);
+        return;
+      }
 
       // Generate multiple images sequentially (or parallel if backend supports, here sequential for safety)
       const promises = Array(imageCount)
@@ -194,7 +262,21 @@ export function SharedGenerateControls({
 
   return (
     <div className={cn("flex h-full flex-col space-y-4", className)}>
-      {localError && (
+      {restart && (
+        <div role="alert" className="text-sm">
+          This request can no longer be verified. Check{" "}
+          <a
+            className="underline"
+            href="https://pixelrouter.ai/dashboard?tab=usage"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Pixel Router activity
+          </a>{" "}
+          before starting a new paid request.
+        </div>
+      )}
+      {localError && !restart && (
         <Alert variant="destructive">
           <AlertTriangle className="h-4 w-4" />
           <AlertDescription>{localError}</AlertDescription>
@@ -203,9 +285,7 @@ export function SharedGenerateControls({
 
       {/* Prompt Section */}
       <div className="space-y-3">
-        <Label className="text-sm font-medium">
-          Prompt
-        </Label>
+        <Label className="text-sm font-medium">Prompt</Label>
         <Textarea
           placeholder="Describe the image you want to create..."
           className="min-h-20 resize-none text-base"
@@ -214,7 +294,12 @@ export function SharedGenerateControls({
           disabled={isGenerating}
         />
 
-        {/* Generate Button - Moved up */}
+        {router && (
+          <p className="text-xs text-muted-foreground">
+            Pixel Router · One image, up to $0.10. Retry in this tab with the
+            same prompt, style, theme and aspect ratio.
+          </p>
+        )}
         <Button
           variant="default"
           className="h-10 w-full bg-linear-to-r from-primary to-primary/90 text-base shadow-lg shadow-primary/20 transition-all hover:from-primary/90 hover:to-primary"
@@ -229,7 +314,7 @@ export function SharedGenerateControls({
           ) : (
             <>
               <Sparkles className="mr-2 h-4 w-4" />
-              Generate
+              {restart ? "Discard ticket and restart" : "Generate"}
             </>
           )}
         </Button>
@@ -245,7 +330,9 @@ export function SharedGenerateControls({
                 Dreaming up your image...
                 <br />
                 <span className="text-xs opacity-70">
-                  This typically takes 5-10 seconds
+                  {router
+                    ? "Keep this tab open to recover your request."
+                    : "This typically takes 5-10 seconds"}
                 </span>
               </p>
             </div>
@@ -298,7 +385,7 @@ export function SharedGenerateControls({
           Style & Settings
         </h4>
 
-        <div className="grid grid-cols-2 gap-4">
+        <fieldset disabled={isGenerating} className="grid grid-cols-2 gap-4">
           {/* Art Style */}
           <div className="col-span-2 space-y-2">
             <Label className="text-xs font-medium text-muted-foreground">
@@ -363,7 +450,8 @@ export function SharedGenerateControls({
               Image count
             </Label>
             <Select
-              value={imageCount.toString()}
+              disabled={router || isGenerating}
+              value={router ? "1" : imageCount.toString()}
               onValueChange={(v) => setImageCount(parseInt(v, 10))}
             >
               <SelectTrigger className="h-8 text-xs">
@@ -385,13 +473,22 @@ export function SharedGenerateControls({
               Model
             </Label>
             <Select
-              value={imageModel}
-              onValueChange={(v) => setImageModel(v as ImageModelList)}
+              disabled={isGenerating}
+              value={router ? "pixelrouter/auto" : imageModel}
+              onValueChange={(v) => {
+                setLocalError(null);
+                setPixelRouterSelected(v === "pixelrouter/auto");
+                if (v !== "pixelrouter/auto")
+                  setImageModel(v as ImageModelList);
+              }}
             >
               <SelectTrigger className="h-8 text-xs">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
+                {session?.user?.isAdmin && (
+                  <SelectItem value="pixelrouter/auto">Pixel Router</SelectItem>
+                )}
                 {imageModels.map((model) => (
                   <SelectItem key={model.value} value={model.value}>
                     {model.label}
@@ -400,7 +497,7 @@ export function SharedGenerateControls({
               </SelectContent>
             </Select>
           </div>
-        </div>
+        </fieldset>
       </div>
     </div>
   );

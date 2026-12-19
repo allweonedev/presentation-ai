@@ -1,13 +1,9 @@
 import { ImagePlugin } from "@platejs/media/react";
 import { useEditorRef } from "platejs/react";
-import { useSession } from "next-auth/react";
 import { useState } from "react";
 import { toast } from "sonner";
 
-import {
-  generateImageAction,
-  preparePixelRouterImage,
-} from "@/app/_actions/apps/image-studio/generate";
+import { generateImageAction } from "@/app/_actions/apps/image-studio/generate";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -30,8 +26,6 @@ import {
 import { type ImageModelList } from "@/constants/image-models";
 import { raiseError } from "@/lib/raise-error";
 import { useNotesState } from "@/states/notes-state";
-
-type StudioModel = ImageModelList | "pixelrouter/auto";
 
 const MODEL_OPTIONS = [
   {
@@ -57,16 +51,13 @@ function GenerateImageDialogContent({
   isGenerating: boolean;
   setIsGenerating: (value: boolean) => void;
 }) {
-  const { data: session } = useSession();
   const editor = useEditorRef();
   const [prompt, setPrompt] = useState("");
-  const [selectedModel, setSelectedModel] = useState<StudioModel>(
+  const [selectedModel, setSelectedModel] = useState<ImageModelList>(
     "fal-ai/flux-2/flash",
   );
 
-  const [invalidTicket, setInvalidTicket] = useState<string>();
-
-  const generateImage = async (restart = false) => {
+  const generateImage = async () => {
     if (!prompt.trim()) {
       toast.error("Please enter a prompt");
       return;
@@ -75,52 +66,9 @@ function GenerateImageDialogContent({
     setIsGenerating(true);
 
     try {
-      // Keep only a digest and a signed request ticket across dialog closes and reloads.
-      let slot: string | undefined;
-      let request: string | undefined;
-      if (selectedModel === "pixelrouter/auto") {
-        const digest = await crypto.subtle.digest(
-          "SHA-256",
-          new TextEncoder().encode(JSON.stringify([session?.user.id, prompt])),
-        );
-        slot =
-          "pixelrouter:" +
-          Array.from(new Uint8Array(digest), (byte) =>
-            byte.toString(16).padStart(2, "0"),
-          ).join("");
-        const previous = sessionStorage.getItem(slot);
-        if (restart) {
-          if (!invalidTicket || previous !== invalidTicket)
-            throw new Error(
-              "Recovery changed. Retry to check the current request.",
-            );
-          if (
-            !window.confirm(
-              "Have you checked Pixel Router activity? Starting over may charge you again.",
-            )
-          )
-            return;
-        }
-        request =
-          previous && !restart
-            ? previous
-            : await preparePixelRouterImage(prompt, "16:9");
-        // Replace a stale ticket only once the new one is ready to persist.
-        sessionStorage.setItem(slot, request);
-        setInvalidTicket(undefined);
-      }
-      const result = await generateImageAction(
-        prompt,
-        selectedModel,
-        "16:9",
-        request,
-      );
+      const result = await generateImageAction(prompt, selectedModel);
 
       if (!result.success || !("image" in result) || !result.image?.url) {
-        if (request && "invalidTicket" in result && result.invalidTicket)
-          setInvalidTicket(request);
-        if (slot && "rejected" in result && result.rejected)
-          sessionStorage.removeItem(slot);
         raiseError(new Error(result.error ?? "Failed to generate image"));
       }
 
@@ -131,16 +79,15 @@ function GenerateImageDialogContent({
         query: prompt,
       });
 
-      if (slot) sessionStorage.removeItem(slot);
       setOpen(false);
       toast.success("Image generated successfully!");
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : "Failed to generate image",
       );
-    } finally {
       setIsGenerating(false);
     }
+    setIsGenerating(false);
   };
 
   return (
@@ -159,13 +106,9 @@ function GenerateImageDialogContent({
             id="prompt"
             className="w-full"
             value={prompt}
-            onChange={(e) => {
-              setPrompt(e.target.value);
-              setInvalidTicket(undefined);
-            }}
+            onChange={(e) => setPrompt(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !isGenerating && !invalidTicket)
-                void generateImage();
+              if (e.key === "Enter" && !isGenerating) void generateImage();
             }}
             type="text"
             autoFocus
@@ -173,24 +116,6 @@ function GenerateImageDialogContent({
           />
         </div>
 
-        {invalidTicket &&
-          !isGenerating &&
-          selectedModel === "pixelrouter/auto" && (
-            <div role="alert" className="space-y-2 text-sm">
-              <p>
-                This request can no longer be verified. Check{" "}
-                <a
-                  className="underline"
-                  href="https://pixelrouter.ai/dashboard?tab=usage"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  Pixel Router activity
-                </a>{" "}
-                for a completed image before starting a new paid request.
-              </p>
-            </div>
-          )}
         {isGenerating && (
           <div className="mt-4 space-y-3">
             <div className="h-64 w-full animate-pulse rounded-lg bg-gray-200 dark:bg-gray-800" />
@@ -204,21 +129,13 @@ function GenerateImageDialogContent({
       <AlertDialogFooter>
         <Select
           value={selectedModel}
-          onValueChange={(value) => {
-            setSelectedModel(value as StudioModel);
-            setInvalidTicket(undefined);
-          }}
+          onValueChange={(value) => setSelectedModel(value as ImageModelList)}
           disabled={isGenerating}
         >
           <SelectTrigger className="w-full">
             <SelectValue placeholder="Select a model" />
           </SelectTrigger>
           <SelectContent>
-            {session?.user.isAdmin && (
-              <SelectItem value="pixelrouter/auto">
-                Pixel Router (Auto)
-              </SelectItem>
-            )}
             {MODEL_OPTIONS.map((option) => (
               <SelectItem key={option.value} value={option.value}>
                 {option.label}
@@ -231,15 +148,11 @@ function GenerateImageDialogContent({
           <AlertDialogAction
             onClick={(e) => {
               e.preventDefault();
-              void generateImage(!!invalidTicket);
+              void generateImage();
             }}
             disabled={isGenerating}
           >
-            {isGenerating
-              ? "Generating..."
-              : invalidTicket
-                ? "Discard ticket and restart"
-                : "Generate"}
+            {isGenerating ? "Generating..." : "Generate"}
           </AlertDialogAction>
         </div>
       </AlertDialogFooter>

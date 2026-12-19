@@ -14,15 +14,11 @@ import {
   generatePixelRouterImage,
   PixelRouterRejection,
 } from "@/lib/pixelrouter/images";
+import { issueTicket, ticketModel } from "@/lib/pixelrouter/tickets";
 import { auth } from "@/server/auth";
 import { db } from "@/server/db";
 import { fal } from "@fal-ai/client";
-import {
-  createHash,
-  createHmac,
-  randomUUID,
-  timingSafeEqual,
-} from "node:crypto";
+import { createHash } from "node:crypto";
 import { UTFile } from "uploadthing/server";
 
 async function persistImageBytes(
@@ -156,19 +152,14 @@ async function generateFalImage(
   };
 }
 
-// Pin the configured model before the first billable request. The browser
-// keeps this signed ticket through a lost response or a change of defaults.
-function signature(
-  user: string,
-  prompt: string,
-  ratio: string,
-  payload: string,
-) {
-  const secret = env.NEXTAUTH_SECRET || env.PIXELROUTER_API_KEY;
-  if (!secret) throw Error("Missing Pixel Router configuration");
-  return createHmac("sha256", secret)
-    .update(JSON.stringify(["pixelrouter", user, prompt, ratio, payload]))
-    .digest();
+function ticketScope(user: string, prompt: string, ratio: ImageAspectRatio) {
+  return {
+    user,
+    prompt,
+    ratio,
+    apiKey: env.PIXELROUTER_API_KEY?.trim() ?? "",
+    secret: env.NEXTAUTH_SECRET,
+  };
 }
 
 export async function preparePixelRouterImage(
@@ -179,12 +170,7 @@ export async function preparePixelRouterImage(
   if (!session?.user?.isAdmin || !session.user.id)
     throw Error("Admin access required");
   const model = env.PIXELROUTER_IMAGE_MODEL?.trim() || "bytedance/seedream-5-5";
-  const payload = randomUUID() + ":" + model;
-  return (
-    signature(session.user.id, prompt, ratio, payload).toString("hex") +
-    ":" +
-    payload
-  );
+  return issueTicket(ticketScope(session.user.id, prompt, ratio), model);
 }
 
 export async function generateImageAction(
@@ -203,17 +189,12 @@ export async function generateImageAction(
   }
 
   try {
-    const actualModel = session.user.isAdmin ? model : DEFAULT_IMAGE_MODEL;
-    if (actualModel === "pixelrouter/auto") {
-      const ticket = pixelRouterRequestId ?? "";
-      const payload = ticket.slice(65);
-      if (
-        !/^[a-f0-9]{64}:[a-f0-9-]{36}:.+$/.test(ticket) ||
-        !timingSafeEqual(
-          signature(session.user.id, prompt, aspectRatio, payload),
-          Buffer.from(ticket.slice(0, 64), "hex"),
-        )
-      ) {
+    if (model === "pixelrouter/auto") {
+      if (!session.user.isAdmin)
+        return { success: false, error: "Admin access required" };
+      const scope = ticketScope(session.user.id, prompt, aspectRatio);
+      const originalModel = ticketModel(scope, pixelRouterRequestId ?? "");
+      if (!originalModel) {
         return {
           success: false,
           invalidTicket: true,
@@ -221,7 +202,6 @@ export async function generateImageAction(
             "Invalid recovery ticket. Check Pixel Router activity before retrying.",
         };
       }
-      const originalModel = payload.slice(37);
       // Bind recovery to the authenticated admin. Don't accept user-provided job IDs.
       const imageId =
         "pr_" +
@@ -234,7 +214,7 @@ export async function generateImageAction(
       if (saved?.userId === session.user.id)
         return { success: true, image: saved };
       const generated = await generatePixelRouterImage(
-        env.PIXELROUTER_API_KEY?.trim() ?? "",
+        scope.apiKey,
         prompt,
         aspectRatio,
         originalModel,
@@ -260,7 +240,7 @@ export async function generateImageAction(
     }
     return await generateFalImage(
       prompt,
-      actualModel,
+      session.user.isAdmin ? model : DEFAULT_IMAGE_MODEL,
       session.user.id,
       aspectRatio,
     );

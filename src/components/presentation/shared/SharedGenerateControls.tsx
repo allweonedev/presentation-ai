@@ -206,6 +206,7 @@ export function SharedGenerateControls({
           "pixelrouter/auto",
           aspectRatio,
           ticket,
+          !!previous && !startOver,
         );
         // Another control may have recovered or replaced this ticket while we waited.
         if (sessionStorage.getItem(slot) !== ticket) return;

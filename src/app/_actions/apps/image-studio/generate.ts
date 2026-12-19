@@ -35,6 +35,7 @@ async function persistImageBytes(
   const filename = `${filePrefix}_${Date.now()}.${extension}`;
   const utFile = new UTFile([new Uint8Array(imageBytes)], filename, {
     type: mimeType,
+    customId: imageId,
   });
   const uploadResult = await utapi.uploadFiles([utFile]);
 
@@ -72,6 +73,34 @@ async function persistImageBytes(
     }
     if (saved?.userId === userId) return saved;
     throw error;
+  }
+}
+
+// The upload can finish even when the action loses the database response.
+// Resolve the server-issued ID before asking the supplier for the image again.
+async function recoverUpload(id: string, userId: string, prompt: string) {
+  try {
+    const { data } = await utapi.getFileUrls(id, { keyType: "customId" });
+    const file = data[0];
+    if (!file) return;
+    // Match the public ufsUrl used by uploadFiles, even for legacy lookup URLs.
+    // Never persist a temporary signature.
+    const key = new URL(file.url).pathname.split("/").pop();
+    if (!key || (file.key !== id && file.key !== key))
+      throw Error("Unexpected upload reference");
+    const { ufsUrl } = await utapi.generateSignedURL(key);
+    const url = new URL(ufsUrl);
+    const image = await db.generatedImage.upsert({
+      where: { id },
+      create: { id, userId, prompt, url: url.origin + url.pathname },
+      update: {},
+    });
+    if (image.userId !== userId) throw Error("Image ownership mismatch");
+    return image;
+  } catch {
+    throw Error(
+      "Could not verify the earlier upload. Retry in this tab with the same settings.",
+    );
   }
 }
 
@@ -202,6 +231,7 @@ export async function generateImageAction(
   model: ImageModelList | "pixelrouter/auto" = DEFAULT_IMAGE_MODEL,
   aspectRatio: ImageAspectRatio = "16:9",
   pixelRouterRequestId?: string,
+  recovering = false,
 ) {
   const session = await auth();
 
@@ -236,6 +266,10 @@ export async function generateImageAction(
       });
       if (saved?.userId === session.user.id)
         return { success: true, image: saved };
+      if (recovering) {
+        const image = await recoverUpload(imageId, session.user.id, prompt);
+        if (image) return { success: true, image };
+      }
       const generated = await generatePixelRouterImage(
         scope.apiKey,
         prompt,

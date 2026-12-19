@@ -216,6 +216,7 @@ export async function generateImageAction(
       ) {
         return {
           success: false,
+          invalidTicket: true,
           error:
             "Invalid recovery ticket. Check Pixel Router activity before retrying.",
         };

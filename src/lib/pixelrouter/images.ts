@@ -2,6 +2,7 @@ const api = "https://pixelrouter.ai/v1";
 const seedreamHost = "ark-acg-ap-southeast-1.tos-ap-southeast-1.volces.com";
 
 export class PixelRouterRejection extends Error {}
+export class PixelRouterDeliveryError extends Error {}
 
 async function downloadImage(url: string, hosts: string) {
   const target = new URL(url);
@@ -113,12 +114,24 @@ export async function generatePixelRouterImage(
           (model !== "auto" && job.model !== model) ||
           typeof job.cost_usd !== "number" ||
           job.cost_usd < 0 ||
-          job.cost_usd > limit ||
-          !job.output?.startsWith("https://")
+          job.cost_usd > limit
         )
           throw Error();
-        const image = await downloadImage(job.output, hosts);
-        return { ...image, jobId: id };
+        try {
+          if (
+            typeof job.output !== "string" ||
+            !job.output.startsWith("https://")
+          )
+            throw Error("Missing image");
+          const image = await downloadImage(job.output, hosts);
+          return { ...image, jobId: id };
+        } catch {
+          throw new PixelRouterDeliveryError(
+            "Pixel Router job " +
+              id +
+              " completed, but the image is unavailable. The link may have expired.",
+          );
+        }
       }
       if (job.status === "failed")
         throw new PixelRouterRejection(
@@ -145,7 +158,11 @@ export async function generatePixelRouterImage(
       });
     }
   } catch (error) {
-    if (error instanceof PixelRouterRejection) throw error;
+    if (
+      error instanceof PixelRouterRejection ||
+      error instanceof PixelRouterDeliveryError
+    )
+      throw error;
     const reference = id
       ? "job " + id
       : "submission with idempotency key " + request;

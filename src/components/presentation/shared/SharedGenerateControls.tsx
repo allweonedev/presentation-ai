@@ -119,9 +119,11 @@ export function SharedGenerateControls({
 
   // Keep this opt-in local. The global model also drives automatic slide generation.
   const [pixelRouterSelected, setPixelRouterSelected] = useState(false);
-  const [invalid, setInvalid] = useState<{
+  const [recovery, setRecovery] = useState<{
     identity: string;
     ticket: string;
+    retryDownload: boolean;
+    message: string;
   }>();
   const router = pixelRouterSelected && session?.user?.isAdmin === true;
 
@@ -155,9 +157,9 @@ export function SharedGenerateControls({
 
   const identity = JSON.stringify([session?.user?.id, cacheKey, aspectRatio]);
   const restart =
-    router && invalid?.identity === identity ? invalid : undefined;
+    router && recovery?.identity === identity ? recovery : undefined;
 
-  const handleGenerateClick = async () => {
+  const handleGenerateClick = async (startOver = false) => {
     if (!newPrompt.trim()) return;
 
     setLocalError(null);
@@ -179,12 +181,13 @@ export function SharedGenerateControls({
         const previous = sessionStorage.getItem(slot);
         if (restart) {
           if (previous !== restart.ticket) {
-            setInvalid(undefined);
+            setRecovery(undefined);
             throw Error(
               "Recovery changed. Retry to check the current request.",
             );
           }
           if (
+            startOver &&
             !window.confirm(
               "Have you checked Pixel Router activity? Starting over may charge you again.",
             )
@@ -192,13 +195,13 @@ export function SharedGenerateControls({
             return;
         }
         const ticket =
-          previous && !restart
+          previous && !startOver
             ? previous
             : await preparePixelRouterImage(fullPrompt, aspectRatio);
         if (sessionStorage.getItem(slot) !== previous)
           throw Error("Another request is active. Retry to recover it.");
         sessionStorage.setItem(slot, ticket);
-        setInvalid(undefined);
+        setRecovery(undefined);
         const result = await generateImageAction(
           fullPrompt,
           "pixelrouter/auto",
@@ -209,8 +212,20 @@ export function SharedGenerateControls({
           setGeneratedImageCache(fullPrompt, [result.image]);
           onImagesGenerated?.([result.image]);
         } else {
-          if ("invalidTicket" in result && result.invalidTicket)
-            setInvalid({ identity, ticket });
+          const retryDownload =
+            "deliveryFailed" in result && !!result.deliveryFailed;
+          if (
+            retryDownload ||
+            ("invalidTicket" in result && result.invalidTicket)
+          ) {
+            setRecovery({
+              identity,
+              ticket,
+              retryDownload,
+              message: result.error ?? "Unable to recover this request.",
+            });
+            return;
+          }
           setLocalError(result.error ?? "Failed to generate image");
           if (!("rejected" in result && result.rejected)) return;
         }
@@ -264,7 +279,7 @@ export function SharedGenerateControls({
     <div className={cn("flex h-full flex-col space-y-4", className)}>
       {restart && (
         <div role="alert" className="text-sm">
-          This request can no longer be verified. Check{" "}
+          {restart.message} Check{" "}
           <a
             className="underline"
             href="https://pixelrouter.ai/dashboard?tab=usage"
@@ -274,9 +289,19 @@ export function SharedGenerateControls({
             Pixel Router activity
           </a>{" "}
           before starting a new paid request.
+          {restart.retryDownload && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isGenerating}
+              onClick={() => handleGenerateClick(true)}
+            >
+              Discard ticket and restart
+            </Button>
+          )}
         </div>
       )}
-      {localError && !restart && (
+      {localError && (
         <Alert variant="destructive">
           <AlertTriangle className="h-4 w-4" />
           <AlertDescription>{localError}</AlertDescription>
@@ -303,7 +328,9 @@ export function SharedGenerateControls({
         <Button
           variant="default"
           className="h-10 w-full bg-linear-to-r from-primary to-primary/90 text-base shadow-lg shadow-primary/20 transition-all hover:from-primary/90 hover:to-primary"
-          onClick={handleGenerateClick}
+          onClick={() =>
+            handleGenerateClick(!!restart && !restart.retryDownload)
+          }
           disabled={isGenerating || !newPrompt.trim()}
         >
           {isGenerating ? (
@@ -314,7 +341,11 @@ export function SharedGenerateControls({
           ) : (
             <>
               <Sparkles className="mr-2 h-4 w-4" />
-              {restart ? "Discard ticket and restart" : "Generate"}
+              {restart?.retryDownload
+                ? "Retry download"
+                : restart
+                  ? "Discard ticket and restart"
+                  : "Generate"}
             </>
           )}
         </Button>

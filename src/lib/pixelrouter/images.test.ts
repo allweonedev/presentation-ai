@@ -1,4 +1,4 @@
-import { generatePixelRouterImage } from "./images";
+import { generatePixelRouterImage, PixelRouterDeliveryError } from "./images";
 import assert from "node:assert/strict";
 import test from "node:test";
 test("polls without resubmitting and downloads without credentials", async (t) => {
@@ -101,4 +101,41 @@ test("replays the same token and never fetches an unapproved host", async (t) =>
     );
   }
   assert.deepEqual(keys, ["same-token", "same-token"]);
+});
+
+test("expired delivery stays distinct from a rejected or uncertain paid job", async (t) => {
+  let submissions = 0;
+  t.mock.method(globalThis, "fetch", async (url: string, opts: RequestInit) => {
+    if (url === "https://example.org/image") {
+      assert.equal(opts.headers, undefined);
+      return new Response(null, { status: 410 });
+    }
+    submissions++;
+    assert.equal(new Headers(opts.headers).get("Idempotency-Key"), "recover");
+    return Response.json({
+      id: "live_" + "1".repeat(36),
+      sandbox: false,
+      type: "image",
+      model: "test/img",
+      cost_usd: 0.02,
+      status: "completed",
+      ...(submissions === 1
+        ? { error: "This temporary media link expired." }
+        : { output: "https://example.org/image" }),
+    });
+  });
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    await assert.rejects(
+      generatePixelRouterImage(
+        "pr_live_fixture",
+        "lake",
+        "16:9",
+        "auto",
+        "recover",
+        "example.org",
+      ),
+      PixelRouterDeliveryError,
+    );
+    assert.equal(submissions, attempt);
+  }
 });

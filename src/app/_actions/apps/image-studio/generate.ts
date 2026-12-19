@@ -12,6 +12,7 @@ import { requireOptionalIntegration } from "@/lib/env/optional-integrations";
 import { generateOpenRouterImage } from "@/lib/openrouter/images";
 import {
   generatePixelRouterImage,
+  PixelRouterDeliveryError,
   PixelRouterRejection,
 } from "@/lib/pixelrouter/images";
 import { issueTicket, ticketModel } from "@/lib/pixelrouter/tickets";
@@ -52,11 +53,16 @@ async function persistImageBytes(
     });
   } catch (error) {
     if (!imageId) throw error;
-    // An insert can commit despite a lost response. Check before deleting.
     const saved = await db.generatedImage.findUnique({
       where: { id: imageId },
     });
-    if (saved?.url !== upload.ufsUrl) {
+    // A missing row alone cannot rule out a delayed commit after a connection
+    // failure. Delete only a confirmed duplicate or a rejected constraint.
+    const rejected =
+      error instanceof Error &&
+      "code" in error &&
+      (error.code === "P2002" || error.code === "P2003");
+    if (saved ? saved.url !== upload.ufsUrl : rejected) {
       await utapi
         .deleteFiles(upload.key)
         .catch(() =>
@@ -198,8 +204,7 @@ export async function generateImageAction(
         return {
           success: false,
           invalidTicket: true,
-          error:
-            "Invalid recovery ticket. Check Pixel Router activity before retrying.",
+          error: "This request can no longer be verified.",
         };
       }
       // Bind recovery to the authenticated admin. Don't accept user-provided job IDs.
@@ -245,6 +250,9 @@ export async function generateImageAction(
       aspectRatio,
     );
   } catch (error) {
+    if (error instanceof PixelRouterDeliveryError) {
+      return { success: false, error: error.message, deliveryFailed: true };
+    }
     if (error instanceof PixelRouterRejection) {
       return { success: false, error: error.message, rejected: true };
     }

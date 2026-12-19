@@ -31,7 +31,14 @@ test("polls without resubmitting and downloads without credentials", async (t) =
     return new Response(Buffer.from("89504e470d0a1a0a", "hex"));
   });
   const bytes = (
-    await generatePixelRouterImage("pr_live_fixture", "lake", "16:9")
+    await generatePixelRouterImage(
+      "pr_live_fixture",
+      "lake",
+      "16:9",
+      "auto",
+      "token",
+      "example.org",
+    )
   ).bytes;
   assert.equal(bytes.length, 8);
   assert.equal(calls, 3);
@@ -41,4 +48,57 @@ test("rejects unconfigured calls", async () => {
     generatePixelRouterImage("", "lake", "16:9"),
     /PIXELROUTER_API_KEY/,
   );
+});
+
+test("distinguishes a rejected POST from an uncertain submission", async (t) => {
+  const mock = t.mock.method(
+    globalThis,
+    "fetch",
+    async () => new Response(null, { status: 402 }),
+  );
+  const submit = () =>
+    generatePixelRouterImage(
+      "pr_live_fixture",
+      "lake",
+      "16:9",
+      "auto",
+      "retry-id",
+    );
+  await assert.rejects(submit(), /HTTP 402.*balance/);
+  mock.mock.mockImplementation(async () => new Response(null, { status: 503 }));
+  await assert.rejects(submit(), /idempotency key retry-id/);
+});
+
+test("replays the same token and never fetches an unapproved host", async (t) => {
+  const keys: string[] = [];
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async (_url: string, opts: RequestInit) => {
+      keys.push(new Headers(opts.headers).get("Idempotency-Key")!);
+      return Response.json({
+        id: "live_" + "1".repeat(36),
+        status: "completed",
+        type: "image",
+        model: "test/img",
+        sandbox: false,
+        cost_usd: 0.02,
+        output: "https://example.org.invalid/image",
+      });
+    },
+  );
+  for (let i = 0; i < 2; i++) {
+    await assert.rejects(
+      generatePixelRouterImage(
+        "pr_live_fixture",
+        "lake",
+        "16:9",
+        "auto",
+        "same-token",
+        "example.org",
+      ),
+      /job live_/,
+    );
+  }
+  assert.deepEqual(keys, ["same-token", "same-token"]);
 });

@@ -10,10 +10,14 @@ import {
 import { env } from "@/env";
 import { requireOptionalIntegration } from "@/lib/env/optional-integrations";
 import { generateOpenRouterImage } from "@/lib/openrouter/images";
-import { generatePixelRouterImage } from "@/lib/pixelrouter/images";
+import {
+  generatePixelRouterImage,
+  PixelRouterRejection,
+} from "@/lib/pixelrouter/images";
 import { auth } from "@/server/auth";
 import { db } from "@/server/db";
 import { fal } from "@fal-ai/client";
+import { createHash } from "node:crypto";
 import { UTFile } from "uploadthing/server";
 
 async function persistImageBytes(
@@ -23,6 +27,7 @@ async function persistImageBytes(
   filePrefix: string,
   extension = "png",
   mimeType = "image/png",
+  imageId?: string,
 ) {
   const filename = `${filePrefix}_${Date.now()}.${extension}`;
   const utFile = new UTFile([new Uint8Array(imageBytes)], filename, {
@@ -36,6 +41,7 @@ async function persistImageBytes(
 
   return db.generatedImage.create({
     data: {
+      ...(imageId && { id: imageId }),
       url: uploadResult[0].data.ufsUrl,
       prompt,
       userId,
@@ -131,6 +137,7 @@ export async function generateImageAction(
   prompt: string,
   model: ImageModelList | "pixelrouter/auto" = DEFAULT_IMAGE_MODEL,
   aspectRatio: ImageAspectRatio = "16:9",
+  pixelRouterRequestId?: string,
 ) {
   const session = await auth();
 
@@ -144,11 +151,30 @@ export async function generateImageAction(
   try {
     const actualModel = session.user.isAdmin ? model : DEFAULT_IMAGE_MODEL;
     if (actualModel === "pixelrouter/auto") {
+      if (
+        !pixelRouterRequestId ||
+        !/^[a-f0-9-]{36}$/.test(pixelRouterRequestId)
+      ) {
+        return { success: false, error: "Missing editor request ID" };
+      }
+      // Bind recovery to the authenticated admin. Don't accept user-provided job IDs.
+      const imageId =
+        "pr_" +
+        createHash("sha256")
+          .update(JSON.stringify([session.user.id, pixelRouterRequestId]))
+          .digest("hex");
+      const saved = await db.generatedImage.findUnique({
+        where: { id: imageId },
+      });
+      if (saved?.userId === session.user.id)
+        return { success: true, image: saved };
       const generated = await generatePixelRouterImage(
         env.PIXELROUTER_API_KEY?.trim() ?? "",
         prompt,
         aspectRatio,
-        env.PIXELROUTER_IMAGE_MODEL?.trim() || "auto",
+        env.PIXELROUTER_IMAGE_MODEL?.trim() || "bytedance/seedream-5-5",
+        imageId,
+        env.PIXELROUTER_MEDIA_HOSTS ?? "",
       );
       const image = await persistImageBytes(
         generated.bytes,
@@ -157,7 +183,14 @@ export async function generateImageAction(
         "image",
         generated.extension,
         generated.mimeType,
-      );
+        imageId,
+      ).catch(() => {
+        throw new Error(
+          "Saving Pixel Router job " +
+            generated.jobId +
+            " failed. Retry in this tab with the same prompt.",
+        );
+      });
       return { success: true, image };
     }
     return await generateFalImage(
@@ -167,6 +200,9 @@ export async function generateImageAction(
       aspectRatio,
     );
   } catch (error) {
+    if (error instanceof PixelRouterRejection) {
+      return { success: false, error: error.message, rejected: true };
+    }
     console.error("Error generating image:", error);
     return {
       success: false,

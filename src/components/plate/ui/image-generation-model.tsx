@@ -70,9 +70,32 @@ function GenerateImageDialogContent({
     setIsGenerating(true);
 
     try {
-      const result = await generateImageAction(prompt, selectedModel);
+      // Keep only a digest and a random request ID across dialog closes and reloads.
+      let slot: string | undefined;
+      let request: string | undefined;
+      if (selectedModel === "pixelrouter/auto") {
+        const digest = await crypto.subtle.digest(
+          "SHA-256",
+          new TextEncoder().encode(JSON.stringify([session?.user.id, prompt])),
+        );
+        slot =
+          "pixelrouter:" +
+          Array.from(new Uint8Array(digest), (byte) =>
+            byte.toString(16).padStart(2, "0"),
+          ).join("");
+        request = sessionStorage.getItem(slot) ?? crypto.randomUUID();
+        sessionStorage.setItem(slot, request);
+      }
+      const result = await generateImageAction(
+        prompt,
+        selectedModel,
+        "16:9",
+        request,
+      );
 
       if (!result.success || !("image" in result) || !result.image?.url) {
+        if (slot && "rejected" in result && result.rejected)
+          sessionStorage.removeItem(slot);
         raiseError(new Error(result.error ?? "Failed to generate image"));
       }
 
@@ -83,6 +106,7 @@ function GenerateImageDialogContent({
         query: prompt,
       });
 
+      if (slot) sessionStorage.removeItem(slot);
       setOpen(false);
       toast.success("Image generated successfully!");
     } catch (error) {
@@ -141,7 +165,9 @@ function GenerateImageDialogContent({
           </SelectTrigger>
           <SelectContent>
             {session?.user.isAdmin && (
-              <SelectItem value="pixelrouter/auto">Pixel Router (Auto)</SelectItem>
+              <SelectItem value="pixelrouter/auto">
+                Pixel Router (Auto)
+              </SelectItem>
             )}
             {MODEL_OPTIONS.map((option) => (
               <SelectItem key={option.value} value={option.value}>

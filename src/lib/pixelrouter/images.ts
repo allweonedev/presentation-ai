@@ -1,5 +1,23 @@
 const api = "https://pixelrouter.ai/v1";
-async function downloadImage(url: string) {
+const seedreamHost = "ark-acg-ap-southeast-1.tos-ap-southeast-1.volces.com";
+
+export class PixelRouterRejection extends Error {}
+
+async function downloadImage(url: string, hosts: string) {
+  const target = new URL(url);
+  const allowed = [
+    seedreamHost,
+    ...hosts.split(",").map((host) => host.trim().toLowerCase()),
+  ];
+  if (
+    target.protocol !== "https:" ||
+    target.username ||
+    target.password ||
+    target.port ||
+    !allowed.includes(target.hostname)
+  ) {
+    throw new Error("Unapproved media host");
+  }
   const result = await fetch(url, {
     redirect: "error",
     signal: AbortSignal.timeout(60000),
@@ -34,12 +52,13 @@ export async function generatePixelRouterImage(
   apiKey: string,
   prompt: string,
   aspectRatio: string,
-  model = "auto",
+  model = "bytedance/seedream-5-5",
+  request: string = crypto.randomUUID(),
+  hosts = "",
 ) {
   if (!apiKey.startsWith("pr_live_"))
     throw Error("Set a live PIXELROUTER_API_KEY");
   const headers = { Authorization: "Bearer " + apiKey };
-  const request = crypto.randomUUID();
   const limit = 0.1;
   const body = {
     type: "image",
@@ -63,7 +82,26 @@ export async function generatePixelRouterImage(
       signal: AbortSignal.timeout(60000),
     });
     for (;;) {
-      if (!response.ok) throw Error();
+      if (!response.ok) {
+        await response.body?.cancel();
+        const reason: Record<number, string> = {
+          400: "Check the prompt and model settings",
+          401: "Check the server key",
+          402: "Check the account balance and spending cap",
+          403: "Access denied",
+          413: "Input too large",
+          422: "Unsupported request or price above the cap",
+        };
+        if (!id && reason[response.status]) {
+          throw new PixelRouterRejection(
+            "Pixel Router rejected this request (HTTP " +
+              response.status +
+              "). " +
+              reason[response.status],
+          );
+        }
+        throw new Error();
+      }
       const job = await response.json();
       if (!id && /^live_[a-f0-9-]{36}$/.test(job.id)) id = job.id;
       if (!id || job.id !== id || job.sandbox !== false) throw Error();
@@ -78,8 +116,15 @@ export async function generatePixelRouterImage(
           !job.output?.startsWith("https://")
         )
           throw Error();
-        return await downloadImage(job.output);
+        const image = await downloadImage(job.output, hosts);
+        return { ...image, jobId: id };
       }
+      if (job.status === "failed")
+        throw new PixelRouterRejection(
+          "Pixel Router job " +
+            id +
+            " failed. Check activity before starting another.",
+        );
       if (!["pending", "unknown"].includes(job.status)) throw Error();
       const ms =
         Math.max(
@@ -98,9 +143,15 @@ export async function generatePixelRouterImage(
         signal: AbortSignal.timeout(Math.min(left, 60000)),
       });
     }
-  } catch {
-    throw Error(
-      "Check Pixel Router job " + (id ?? request) + " before retrying",
+  } catch (error) {
+    if (error instanceof PixelRouterRejection) throw error;
+    const reference = id
+      ? "job " + id
+      : "submission with idempotency key " + request;
+    throw new Error(
+      "Check Pixel Router " +
+        reference +
+        ". Retry in this tab with the same prompt to recover it.",
     );
   }
 }

@@ -1,5 +1,6 @@
 import { ImagePlugin } from "@platejs/media/react";
 import { useEditorRef } from "platejs/react";
+import { useSession } from "next-auth/react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -27,6 +28,8 @@ import { type ImageModelList } from "@/constants/image-models";
 import { raiseError } from "@/lib/raise-error";
 import { useNotesState } from "@/states/notes-state";
 
+type StudioModel = ImageModelList | "pixelrouter/auto";
+
 const MODEL_OPTIONS = [
   {
     label: "Flux 2 Flash",
@@ -51,9 +54,10 @@ function GenerateImageDialogContent({
   isGenerating: boolean;
   setIsGenerating: (value: boolean) => void;
 }) {
+  const { data: session } = useSession();
   const editor = useEditorRef();
   const [prompt, setPrompt] = useState("");
-  const [selectedModel, setSelectedModel] = useState<ImageModelList>(
+  const [selectedModel, setSelectedModel] = useState<StudioModel>(
     "fal-ai/flux-2/flash",
   );
 
@@ -129,13 +133,16 @@ function GenerateImageDialogContent({
       <AlertDialogFooter>
         <Select
           value={selectedModel}
-          onValueChange={(value) => setSelectedModel(value as ImageModelList)}
+          onValueChange={(value) => setSelectedModel(value as StudioModel)}
           disabled={isGenerating}
         >
           <SelectTrigger className="w-full">
             <SelectValue placeholder="Select a model" />
           </SelectTrigger>
           <SelectContent>
+            {session?.user.isAdmin && (
+              <SelectItem value="pixelrouter/auto">Pixel Router (Auto)</SelectItem>
+            )}
             {MODEL_OPTIONS.map((option) => (
               <SelectItem key={option.value} value={option.value}>
                 {option.label}

@@ -359,3 +359,7 @@ Need help or have questions?
 **[⭐ Star us on GitHub](https://github.com/allweonedev/presentation-ai)**
 
 [![Star History Chart](https://api.star-history.com/svg?repos=allweonedev/presentation-ai&type=date&legend=top-left)](https://www.star-history.com/#allweonedev/presentation-ai&type=date&legend=top-left)
+
+### Optional image generation in the editor
+
+Set `PIXELROUTER_API_KEY` on the server and restart. Admins can select **Pixel Router (Auto)** in the editor image dialog. Choose a fixed model with `PIXELROUTER_IMAGE_MODEL` (for example `bytedance/seedream-5-5`) or leave the default `auto`. A live request can spend up to $0.10. The generated image is copied into the existing UploadThing library. Check the job in your account before retrying after a timeout. Other model choices and the non-admin default stay unchanged.

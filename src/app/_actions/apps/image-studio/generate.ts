@@ -10,6 +10,7 @@ import {
 import { env } from "@/env";
 import { requireOptionalIntegration } from "@/lib/env/optional-integrations";
 import { generateOpenRouterImage } from "@/lib/openrouter/images";
+import { generatePixelRouterImage } from "@/lib/pixelrouter/images";
 import { auth } from "@/server/auth";
 import { db } from "@/server/db";
 import { fal } from "@fal-ai/client";
@@ -128,7 +129,7 @@ async function generateFalImage(
 
 export async function generateImageAction(
   prompt: string,
-  model: ImageModelList = DEFAULT_IMAGE_MODEL,
+  model: ImageModelList | "pixelrouter/auto" = DEFAULT_IMAGE_MODEL,
   aspectRatio: ImageAspectRatio = "16:9",
 ) {
   const session = await auth();
@@ -142,6 +143,23 @@ export async function generateImageAction(
 
   try {
     const actualModel = session.user.isAdmin ? model : DEFAULT_IMAGE_MODEL;
+    if (actualModel === "pixelrouter/auto") {
+      const generated = await generatePixelRouterImage(
+        env.PIXELROUTER_API_KEY?.trim() ?? "",
+        prompt,
+        aspectRatio,
+        env.PIXELROUTER_IMAGE_MODEL?.trim() || "auto",
+      );
+      const image = await persistImageBytes(
+        generated.bytes,
+        prompt,
+        session.user.id,
+        "image",
+        generated.extension,
+        generated.mimeType,
+      );
+      return { success: true, image };
+    }
     return await generateFalImage(
       prompt,
       actualModel,

@@ -359,3 +359,11 @@ Need help or have questions?
 **[⭐ Star us on GitHub](https://github.com/allweonedev/presentation-ai)**
 
 [![Star History Chart](https://api.star-history.com/svg?repos=allweonedev/presentation-ai&type=date&legend=top-left)](https://www.star-history.com/#allweonedev/presentation-ai&type=date&legend=top-left)
+
+### Optional image generation in the editor
+
+Set `PIXELROUTER_API_KEY` on the server and restart. In the slide image editor, admins can choose **AI Generate → Style & Settings → Model → Pixel Router** for one image at a time. This choice stays in the panel and does not change the model for automatic slide generation. The default is `bytedance/seedream-5-5`. For a different `PIXELROUTER_IMAGE_MODEL`, configure trusted output hosts in `PIXELROUTER_MEDIA_HOSTS` (comma-separated exact hostnames). The verified Seedream output host is built in.
+
+**Changing models.** Same-tab retries use the original model but check the current `PIXELROUTER_MEDIA_HOSTS` before downloading the image. For a planned switch, add the new model’s output hosts and keep any still-trusted old hosts until pending UploadThing copies finish. Remove an untrusted host immediately, even if that blocks a pending download.
+
+**Billing and recovery.** A live request can spend up to $0.10. The generated image is copied into the existing UploadThing library. After a lost response or save error, retry in the same tab with the same prompt, style, theme and aspect ratio. A changed request or a new tab can incur another charge. Rotating the API key or signing secret invalidates recovery. Use **Retry download** for a temporary download failure. It requests the same result. It cannot renew an expired link or restore an image that was never saved. A restart generates a different image and may incur another charge. If a job fails after receiving an ID, the editor keeps its ticket. Check Pixel Router activity before confirming a paid restart, which submits a new job. Other model choices and the non-admin default stay unchanged.

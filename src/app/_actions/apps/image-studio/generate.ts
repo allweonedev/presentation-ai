@@ -17,6 +17,7 @@ import {
   PixelRouterRejection,
 } from "@/lib/pixelrouter/images";
 import { issueTicket, ticketModel } from "@/lib/pixelrouter/tickets";
+import { findCompletedUpload } from "@/lib/pixelrouter/uploads";
 import { auth } from "@/server/auth";
 import { db } from "@/server/db";
 import { fal } from "@fal-ai/client";
@@ -80,14 +81,11 @@ async function persistImageBytes(
 // Resolve the server-issued ID before asking the supplier for the image again.
 async function recoverUpload(id: string, userId: string, prompt: string) {
   try {
-    const { data } = await utapi.getFileUrls(id, { keyType: "customId" });
-    const file = data[0];
-    if (!file) return;
-    // Match the public ufsUrl used by uploadFiles, even for legacy lookup URLs.
-    // Never persist a temporary signature.
-    const key = new URL(file.url).pathname.split("/").pop();
-    if (!key || (file.key !== id && file.key !== key))
-      throw Error("Unexpected upload reference");
+    const key = await findCompletedUpload(id, (options) =>
+      utapi.listFiles(options),
+    );
+    if (!key) return;
+    // Resolve the app's standard UFS path locally without storing a temporary signature.
     const { ufsUrl } = await utapi.generateSignedURL(key);
     const url = new URL(ufsUrl);
     const image = await db.generatedImage.upsert({

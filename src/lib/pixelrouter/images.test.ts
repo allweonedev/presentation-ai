@@ -1,11 +1,11 @@
+import assert from "node:assert/strict";
+import test from "node:test";
 import {
   generatePixelRouterImage,
   PixelRouterDeliveryError,
   PixelRouterJobFailed,
   PixelRouterRejection,
 } from "./images";
-import assert from "node:assert/strict";
-import test from "node:test";
 test("polls without resubmitting and downloads without credentials", async (t) => {
   const job = {
     id: "live_" + "1".repeat(36),
@@ -190,4 +190,50 @@ test("a failed job keeps its ID and requires a confirmed restart", async (t) => 
     );
   }
   assert.equal(calls, 3);
+});
+
+test("a retry checks the current host list even for the original model", async (t) => {
+  const output = "https://old.example.org/image";
+  const downloads: string[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string, opts: RequestInit) => {
+    if (url === output) {
+      downloads.push(url);
+      assert.equal(opts.headers, undefined);
+      return new Response(Buffer.from("89504e470d0a1a0a", "hex"));
+    }
+    assert.equal(JSON.parse(String(opts.body)).model, "original/model");
+    assert.equal(
+      new Headers(opts.headers).get("Idempotency-Key"),
+      "same-token",
+    );
+    return Response.json({
+      id: "live_" + "1".repeat(36),
+      status: "completed",
+      type: "image",
+      model: "original/model",
+      sandbox: false,
+      cost_usd: 0.02,
+      output,
+    });
+  });
+  const retry = (hosts: string) =>
+    generatePixelRouterImage(
+      "pr_live_fixture",
+      "lake",
+      "16:9",
+      "original/model",
+      "same-token",
+      hosts,
+    );
+  await assert.rejects(
+    retry("new.example.org"),
+    (error: unknown) =>
+      error instanceof PixelRouterDeliveryError && !error.expired,
+  );
+  assert.deepEqual(downloads, []);
+  assert.equal(
+    (await retry("new.example.org, old.example.org")).extension,
+    "png",
+  );
+  assert.deepEqual(downloads, [output]);
 });

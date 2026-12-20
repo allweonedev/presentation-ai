@@ -64,7 +64,9 @@ test("a truncated search is never reported as a missing image", async () => {
     }));
   assert.equal(await lookup(1000, false), undefined);
   assert.equal(await lookup(1100, true), "original");
-  await assert.rejects(lookup(Infinity, false), /incomplete/);
+  // At the scan limit, only the last page's hasMore flag differs.
+  assert.equal(await lookup(10_000, false), undefined);
+  await assert.rejects(lookup(10_001, false), /incomplete/);
   await assert.rejects(
     findCompletedUpload("request", async () => ({ files: [], hasMore: true })),
     /advance/,

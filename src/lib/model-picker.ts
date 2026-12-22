@@ -2,8 +2,15 @@ import { env } from "@/env";
 import { createLogger } from "@/lib/observability/logger";
 import { ChatOpenAI } from "@langchain/openai";
 
-export type ModelProvider = "openai" | "openrouter" | "ollama" | "lmstudio";
+export type ModelProvider =
+  | "openai"
+  | "openrouter"
+  | "ollama"
+  | "lmstudio"
+  | "litellm";
 const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
+const LITELLM_FETCH_TIMEOUT_MS = 5_000;
+const LITELLM_MODEL_LIST_LIMIT = 20;
 const modelLogger = createLogger("model-picker");
 const OLLAMA_BASE_URL = "http://localhost:11434";
 const OLLAMA_TAGS_URL = `${OLLAMA_BASE_URL}/api/tags`;
@@ -60,8 +67,74 @@ function isModelProvider(value: string): value is ModelProvider {
     value === "openai" ||
     value === "openrouter" ||
     value === "ollama" ||
-    value === "lmstudio"
+    value === "lmstudio" ||
+    value === "litellm"
   );
+}
+
+/**
+ * The LiteLLM proxy's OpenAI-compatible base URL (`.../v1`), built from
+ * LITELLM_API_BASE whether or not it already ends in `/v1`.
+ */
+export function getLiteLLMBaseUrl(): string | null {
+  const configured = env.LITELLM_API_BASE?.trim();
+  if (!configured) {
+    return null;
+  }
+
+  return `${configured.replace(/\/+$/, "").replace(/\/v1$/, "")}/v1`;
+}
+
+function getLiteLLMHeaders(): Record<string, string> {
+  const apiKey = env.LITELLM_API_KEY?.trim();
+  return apiKey ? { Authorization: `Bearer ${apiKey}` } : {};
+}
+
+/**
+ * Lists the model names the LiteLLM proxy serves for the configured key,
+ * sorted and de-duplicated. Throws with a plain message when the proxy is
+ * unreachable or rejects the key.
+ */
+export async function fetchLiteLLMModelIds(): Promise<string[]> {
+  const baseUrl = getLiteLLMBaseUrl();
+  if (!baseUrl) {
+    throw new Error(
+      "LITELLM_API_BASE is not set. Point it at your LiteLLM proxy, for example http://localhost:4000.",
+    );
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(`${baseUrl}/models`, {
+      method: "GET",
+      cache: "no-store",
+      headers: getLiteLLMHeaders(),
+      signal: AbortSignal.timeout(LITELLM_FETCH_TIMEOUT_MS),
+    });
+  } catch (error) {
+    throw new Error(
+      `Could not reach the LiteLLM proxy at ${baseUrl} (${error instanceof Error ? error.message : String(error)}). Check LITELLM_API_BASE and that the proxy is running.`,
+    );
+  }
+
+  if (response.status === 401 || response.status === 403) {
+    throw new Error(
+      `The LiteLLM proxy rejected the API key (${response.status}). Check LITELLM_API_KEY.`,
+    );
+  }
+
+  if (!response.ok) {
+    throw new Error(`LiteLLM proxy responded with ${response.status}`);
+  }
+
+  const payload = (await response.json()) as {
+    data?: Array<{ id?: string }>;
+  };
+  const modelIds = (payload.data ?? [])
+    .map((model) => model.id?.trim())
+    .filter((id): id is string => Boolean(id));
+
+  return [...new Set(modelIds)].sort();
 }
 
 function toOpenRouterModelId(modelId?: string): string {
@@ -276,6 +349,34 @@ async function ensureLMStudioModelIsReady(modelId: string): Promise<void> {
   );
 }
 
+async function ensureLiteLLMModelIsReady(modelId: string): Promise<void> {
+  const availableModels = await fetchLiteLLMModelIds();
+
+  if (availableModels.includes(modelId)) {
+    modelLogger.info("LiteLLM model is available", {
+      provider: "litellm",
+      modelId,
+    });
+    return;
+  }
+
+  if (availableModels.length === 0) {
+    throw new Error(
+      `The LiteLLM proxy lists no models for this key, so "${modelId}" cannot be used. Add a model to the proxy config or use a key that can reach one.`,
+    );
+  }
+
+  const shown = availableModels.slice(0, LITELLM_MODEL_LIST_LIMIT).join(", ");
+  const more =
+    availableModels.length > LITELLM_MODEL_LIST_LIMIT
+      ? ` and ${availableModels.length - LITELLM_MODEL_LIST_LIMIT} more`
+      : "";
+
+  throw new Error(
+    `The LiteLLM proxy does not serve the model "${modelId}". Pick one it serves: ${shown}${more}.`,
+  );
+}
+
 export function assertModelIsConfigured(
   modelProviderOrModel: string,
   modelId?: string,
@@ -298,6 +399,24 @@ export function assertModelIsConfigured(
       reason: "missing_model_id",
     });
     throw new Error("An LM Studio model must be selected before continuing.");
+  }
+
+  if (selection.provider === "litellm" && !getLiteLLMBaseUrl()) {
+    modelLogger.error("Model configuration failed", undefined, {
+      provider: selection.provider,
+      reason: "missing_litellm_api_base",
+    });
+    throw new Error(
+      "LITELLM_API_BASE is required when using a LiteLLM model. Point it at your LiteLLM proxy, for example http://localhost:4000.",
+    );
+  }
+
+  if (selection.provider === "litellm" && !selectedLocalModel) {
+    modelLogger.error("Model configuration failed", undefined, {
+      provider: selection.provider,
+      reason: "missing_model_id",
+    });
+    throw new Error("A LiteLLM model must be selected before continuing.");
   }
 
   if (selection.provider === "openrouter" && !env.OPENROUTER_API_KEY?.trim()) {
@@ -351,6 +470,11 @@ export async function ensureModelIsReady(
 
   if (selection.provider === "lmstudio") {
     await ensureLMStudioModelIsReady(selection.modelId);
+    return;
+  }
+
+  if (selection.provider === "litellm") {
+    await ensureLiteLLMModelIsReady(selection.modelId);
   }
 }
 
@@ -397,6 +521,42 @@ export function modelPicker(modelProviderOrModel: string, modelId?: string) {
       apiKey: "ollama",
       configuration: {
         baseURL: `${OLLAMA_BASE_URL}/v1`,
+      },
+    });
+  }
+
+  if (selection.provider === "litellm") {
+    const baseUrl = getLiteLLMBaseUrl();
+    if (!baseUrl) {
+      throw new Error(
+        "LITELLM_API_BASE is required when using a LiteLLM model.",
+      );
+    }
+
+    if (!selection.modelId) {
+      throw new Error("A LiteLLM model must be selected before continuing.");
+    }
+
+    const liteLLMApiKey = env.LITELLM_API_KEY?.trim();
+
+    modelLogger.info("Creating LiteLLM model client", {
+      provider: selection.provider,
+      modelId: selection.modelId,
+      baseUrl,
+      hasApiKey: Boolean(liteLLMApiKey),
+    });
+
+    return new ChatOpenAI({
+      model: selection.modelId,
+      // The OpenAI SDK needs a key even when the proxy runs without one.
+      apiKey: liteLLMApiKey || "litellm",
+      configuration: {
+        baseURL: baseUrl,
+      },
+      // The proxy may route the alias to any provider; let it drop the
+      // parameters that provider does not accept instead of failing.
+      modelKwargs: {
+        drop_params: true,
       },
     });
   }

@@ -104,7 +104,7 @@ type PendingPresentationCreateRequest = {
   attachments?: NotebookAttachment[];
   language: string;
   modelId: string;
-  modelProvider: "openai" | "openrouter" | "ollama" | "lmstudio";
+  modelProvider: "openai" | "openrouter" | "ollama" | "lmstudio" | "litellm";
   numSlides: number;
   generationAspectRatio?: PresentationGenerationAspectRatio;
   outputFormat?: "flow" | "html";
@@ -129,7 +129,7 @@ interface PresentationState {
   themeDataByTheme: Record<string, ThemeProperties | null | undefined>;
   generatedThemeData: ThemeProperties | null;
   language: string;
-  modelProvider: "openai" | "openrouter" | "ollama" | "lmstudio";
+  modelProvider: "openai" | "openrouter" | "ollama" | "lmstudio" | "litellm";
   modelId: string;
   pageStyle: string;
   presentationInput: string;
@@ -258,7 +258,7 @@ interface PresentationState {
   setThumbnailUrl: (url: string | undefined) => void;
   setLanguage: (lang: string) => void;
   setModelProvider: (
-    provider: "openai" | "openrouter" | "ollama" | "lmstudio",
+    provider: "openai" | "openrouter" | "ollama" | "lmstudio" | "litellm",
   ) => void;
   setModelId: (id: string) => void;
   setPageStyle: (style: string) => void;

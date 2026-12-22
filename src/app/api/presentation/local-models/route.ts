@@ -1,3 +1,4 @@
+import { fetchLiteLLMModelIds, getLiteLLMBaseUrl } from "@/lib/model-picker";
 import { createLogger } from "@/lib/observability/logger";
 import { auth } from "@/server/auth";
 import { NextResponse } from "next/server";
@@ -5,7 +6,7 @@ import { NextResponse } from "next/server";
 interface LocalModelInfo {
   id: string;
   name: string;
-  provider: "ollama" | "lmstudio";
+  provider: "ollama" | "lmstudio" | "litellm";
 }
 
 interface OllamaTagsResponse {
@@ -149,20 +150,45 @@ async function fetchLMStudioModels(): Promise<LocalModelInfo[]> {
   }
 }
 
+async function fetchLiteLLMModels(): Promise<LocalModelInfo[]> {
+  if (!getLiteLLMBaseUrl()) {
+    return [];
+  }
+
+  try {
+    const modelIds = await fetchLiteLLMModelIds();
+    return modelIds.map((id) => ({
+      id: `litellm-${id}`,
+      name: id,
+      provider: "litellm" as const,
+    }));
+  } catch (error) {
+    routeLogger.warn("Failed to fetch LiteLLM proxy models", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return [];
+  }
+}
+
 export async function GET() {
   const session = await auth();
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const [ollamaModels, lmStudioModels] = await Promise.all([
+  const [ollamaModels, lmStudioModels, liteLLMModels] = await Promise.all([
     fetchOllamaModels(),
     fetchLMStudioModels(),
+    fetchLiteLLMModels(),
   ]);
 
   return NextResponse.json(
     {
-      models: dedupeModels([...ollamaModels, ...lmStudioModels]),
+      models: dedupeModels([
+        ...ollamaModels,
+        ...lmStudioModels,
+        ...liteLLMModels,
+      ]),
     },
     {
       headers: {

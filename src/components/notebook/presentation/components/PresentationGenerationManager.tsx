@@ -40,7 +40,7 @@ interface PresentationOutlineMessageMetadata {
   numberOfCards: number;
   language: string;
   modelId: string;
-  modelProvider: "openai" | "openrouter" | "ollama" | "lmstudio";
+  modelProvider: "openai" | "openrouter" | "ollama" | "lmstudio" | "litellm";
   webSearch: boolean;
   autoTheme: boolean;
   presentationId: string | null;

@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 interface ModelInfo {
   id: string;
   name: string;
-  provider: "ollama" | "lmstudio";
+  provider: "ollama" | "lmstudio" | "litellm";
 }
 
 const localModelLogger = createLogger("client:local-models");
@@ -39,7 +39,8 @@ function getSavedLocalModel(): ModelInfo | null {
 
   if (
     selectedModel.modelProvider !== "ollama" &&
-    selectedModel.modelProvider !== "lmstudio"
+    selectedModel.modelProvider !== "lmstudio" &&
+    selectedModel.modelProvider !== "litellm"
   ) {
     return null;
   }

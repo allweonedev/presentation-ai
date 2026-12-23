@@ -11,6 +11,8 @@ export const env = createEnv({
 
     OPENAI_API_KEY: z.string().optional(),
     OPENROUTER_API_KEY: z.string().optional(),
+    LITELLM_API_BASE: z.string().url().optional(),
+    LITELLM_API_KEY: z.string().optional(),
     GOOGLE_CUSTOM_SEARCH_API_KEY: z.string().optional(),
     SEARCH_ENGINE_CX: z.string().optional(),
     TOGETHER_AI_API_KEY: z.string().optional(),
@@ -38,6 +40,8 @@ export const env = createEnv({
     NODE_ENV: process.env.NODE_ENV,
     OPENAI_API_KEY: process.env.OPENAI_API_KEY,
     OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY,
+    LITELLM_API_BASE: process.env.LITELLM_API_BASE,
+    LITELLM_API_KEY: process.env.LITELLM_API_KEY,
     GOOGLE_CUSTOM_SEARCH_API_KEY: process.env.GOOGLE_CUSTOM_SEARCH_API_KEY,
     SEARCH_ENGINE_CX: process.env.SEARCH_ENGINE_CX,
     TOGETHER_AI_API_KEY: process.env.TOGETHER_AI_API_KEY,

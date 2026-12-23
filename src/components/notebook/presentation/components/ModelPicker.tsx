@@ -16,7 +16,7 @@ import {
   useLocalModels,
 } from "@/hooks/presentation/useLocalModels";
 import { usePresentationState } from "@/states/presentation-state";
-import { Bot, Cpu, Loader2, Monitor } from "lucide-react";
+import { Bot, Cpu, Loader2, Monitor, Network } from "lucide-react";
 import { useEffect, useRef } from "react";
 
 const modelPickerLogger = createLogger("client:model-picker");
@@ -143,7 +143,8 @@ export function ModelPicker({
             | "openai"
             | "openrouter"
             | "ollama"
-            | "lmstudio",
+            | "lmstudio"
+            | "litellm",
         );
         setModelId(savedModel.modelId);
       }
@@ -165,25 +166,48 @@ export function ModelPicker({
   const lmStudioModels = localModels.filter(
     (model) => model.provider === "lmstudio",
   );
+  const liteLLMModels = localModels.filter(
+    (model) => model.provider === "litellm",
+  );
   const downloadableOllamaModels = downloadableModels.filter(
     (model) => model.provider === "ollama",
   );
 
+  const getProviderIcon = (provider: (typeof localModels)[0]["provider"]) => {
+    if (provider === "ollama") {
+      return Cpu;
+    }
+
+    return provider === "litellm" ? Network : Monitor;
+  };
+
   const createModelOption = (
     model: (typeof localModels)[0],
     isDownloadable = false,
-  ) => ({
-    id: model.id,
-    label: model.name,
-    displayLabel:
-      model.provider === "ollama"
-        ? `ollama ${model.name}`
-        : `lm-studio ${model.name}`,
-    icon: model.provider === "ollama" ? Cpu : Monitor,
-    description: isDownloadable
-      ? `Downloadable ${model.provider === "ollama" ? "Ollama" : "LM Studio"} model (will auto-download)`
-      : `Local ${model.provider === "ollama" ? "Ollama" : "LM Studio"} model`,
-  });
+  ) => {
+    if (model.provider === "litellm") {
+      return {
+        id: model.id,
+        label: model.name,
+        displayLabel: `litellm ${model.name}`,
+        icon: Network,
+        description: "Model served by your LiteLLM proxy",
+      };
+    }
+
+    return {
+      id: model.id,
+      label: model.name,
+      displayLabel:
+        model.provider === "ollama"
+          ? `ollama ${model.name}`
+          : `lm-studio ${model.name}`,
+      icon: getProviderIcon(model.provider),
+      description: isDownloadable
+        ? `Downloadable ${model.provider === "ollama" ? "Ollama" : "LM Studio"} model (will auto-download)`
+        : `Local ${model.provider === "ollama" ? "Ollama" : "LM Studio"} model`,
+    };
+  };
 
   const getCurrentModelValue = () => {
     if (modelProvider === "openrouter") {
@@ -196,6 +220,10 @@ export function ModelPicker({
 
     if (modelProvider === "lmstudio") {
       return `lmstudio-${modelId}`;
+    }
+
+    if (modelProvider === "litellm") {
+      return `litellm-${modelId}`;
     }
 
     return `openai-${getOpenAIModel(modelId).id}`;
@@ -224,7 +252,15 @@ export function ModelPicker({
     if (localModel) {
       return {
         label: localModel.name,
-        icon: localModel.provider === "ollama" ? Cpu : Monitor,
+        icon: getProviderIcon(localModel.provider),
+      };
+    }
+
+    // Keep showing the saved LiteLLM model while the proxy's list loads.
+    if (modelProvider === "litellm" && modelId) {
+      return {
+        label: modelId,
+        icon: Network,
       };
     }
 
@@ -305,6 +341,18 @@ export function ModelPicker({
       setModelProvider("lmstudio");
       setModelId(model);
       setSelectedModel("lmstudio", model);
+      return;
+    }
+
+    if (value.startsWith("litellm-")) {
+      const model = value.replace("litellm-", "");
+      modelPickerLogger.info("Selected LiteLLM model", {
+        modelProvider: "litellm",
+        modelId: model,
+      });
+      setModelProvider("litellm");
+      setModelId(model);
+      setSelectedModel("litellm", model);
     }
   };
 
@@ -424,6 +472,36 @@ export function ModelPicker({
             <SelectGroup>
               <SelectLabel>Local LM Studio Models</SelectLabel>
               {lmStudioModels.map((model) => {
+                const option = createModelOption(model);
+                const Icon = option.icon;
+
+                return (
+                  <SelectItem
+                    key={option.id}
+                    value={option.id}
+                    className="overflow-hidden"
+                  >
+                    <div className="flex min-w-0 max-w-full items-center gap-3">
+                      <Icon className="h-4 w-4 flex-shrink-0" />
+                      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+                        <span className="truncate text-sm">
+                          {option.displayLabel}
+                        </span>
+                        <span className="line-clamp-2 whitespace-normal break-words text-xs leading-snug text-muted-foreground">
+                          {option.description}
+                        </span>
+                      </div>
+                    </div>
+                  </SelectItem>
+                );
+              })}
+            </SelectGroup>
+          )}
+
+          {liteLLMModels.length > 0 && (
+            <SelectGroup>
+              <SelectLabel>LiteLLM Proxy Models</SelectLabel>
+              {liteLLMModels.map((model) => {
                 const option = createModelOption(model);
                 const Icon = option.icon;
 

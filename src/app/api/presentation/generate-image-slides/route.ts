@@ -17,7 +17,7 @@ interface ImageSlidesRequest {
   outline: string[];
   language: string;
   modelId?: string;
-  modelProvider?: "openai" | "openrouter" | "ollama" | "lmstudio";
+  modelProvider?: "openai" | "openrouter" | "ollama" | "lmstudio" | "litellm";
   presentationId?: string;
 }
 

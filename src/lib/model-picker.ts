@@ -2,8 +2,15 @@ import { env } from "@/env";
 import { createLogger } from "@/lib/observability/logger";
 import { ChatOpenAI } from "@langchain/openai";
 
-export type ModelProvider = "openai" | "openrouter" | "ollama" | "lmstudio";
+export type ModelProvider =
+  | "openai"
+  | "openrouter"
+  | "trustedrouter"
+  | "ollama"
+  | "lmstudio";
 const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
+const TRUSTEDROUTER_BASE_URL = "https://api.trustedrouter.com/v1";
+const TRUSTEDROUTER_DEFAULT_MODEL = "deepseek/deepseek-v4-flash";
 const modelLogger = createLogger("model-picker");
 const OLLAMA_BASE_URL = "http://localhost:11434";
 const OLLAMA_TAGS_URL = `${OLLAMA_BASE_URL}/api/tags`;
@@ -59,6 +66,7 @@ function isModelProvider(value: string): value is ModelProvider {
   return (
     value === "openai" ||
     value === "openrouter" ||
+    value === "trustedrouter" ||
     value === "ollama" ||
     value === "lmstudio"
   );
@@ -312,6 +320,21 @@ export function assertModelIsConfigured(
   }
 
   if (
+    selection.provider === "trustedrouter" &&
+    !env.TRUSTEDROUTER_API_KEY?.trim()
+  ) {
+    const trustedRouterModel = selectedLocalModel || TRUSTEDROUTER_DEFAULT_MODEL;
+    modelLogger.error("Model configuration failed", undefined, {
+      provider: selection.provider,
+      modelId: trustedRouterModel,
+      reason: "missing_trustedrouter_api_key",
+    });
+    throw new Error(
+      `TRUSTEDROUTER_API_KEY is required when using the TrustedRouter model "${trustedRouterModel}".`,
+    );
+  }
+
+  if (
     selection.provider === "openai" &&
     !env.OPENAI_API_KEY?.trim() &&
     !env.OPENROUTER_API_KEY?.trim()
@@ -416,6 +439,27 @@ export function modelPicker(modelProviderOrModel: string, modelId?: string) {
       ...(openRouterApiKey ? { apiKey: openRouterApiKey } : {}),
       configuration: {
         baseURL: OPENROUTER_BASE_URL,
+      },
+    });
+  }
+
+  if (selection.provider === "trustedrouter") {
+    const trustedRouterModel =
+      selection.modelId?.trim() || TRUSTEDROUTER_DEFAULT_MODEL;
+    const trustedRouterApiKey = env.TRUSTEDROUTER_API_KEY?.trim();
+
+    modelLogger.info("Creating TrustedRouter model client", {
+      provider: selection.provider,
+      modelId: trustedRouterModel,
+      hasApiKey: Boolean(trustedRouterApiKey),
+    });
+
+    return new ChatOpenAI({
+      model: trustedRouterModel,
+      ...(trustedRouterApiKey ? { apiKey: trustedRouterApiKey } : {}),
+      configuration: {
+        baseURL: TRUSTEDROUTER_BASE_URL,
+        defaultHeaders: { "X-Title": "ALLWEONE Presentation AI" },
       },
     });
   }

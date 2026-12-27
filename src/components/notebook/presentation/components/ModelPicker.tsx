@@ -106,6 +106,79 @@ const OPENROUTER_MODELS = [
   },
 ] as const;
 
+const TRUSTEDROUTER_MODELS = [
+  {
+    id: "deepseek/deepseek-v4-flash",
+    label: "TrustedRouter: DeepSeek V4 Flash",
+    description: "Low-cost model for everyday presentation drafts",
+  },
+  {
+    id: "deepseek/deepseek-v4-pro",
+    label: "TrustedRouter: DeepSeek V4 Pro",
+    description: "Stronger DeepSeek model for complex presentations",
+  },
+  {
+    id: "anthropic/claude-sonnet-5.6",
+    label: "TrustedRouter: Claude Sonnet 5.6",
+    description: "Anthropic model for higher quality drafts",
+  },
+  {
+    id: "anthropic/claude-opus-5.6",
+    label: "TrustedRouter: Claude Opus 5.6",
+    description: "Anthropic flagship for complex presentations",
+  },
+  {
+    id: "openai/gpt-6.2-sol",
+    label: "TrustedRouter: GPT-6.2 Sol",
+    description: "OpenAI model for higher quality drafts",
+  },
+  {
+    id: "google/gemini-3.8-flash",
+    label: "TrustedRouter: Gemini 3.8 Flash",
+    description: "Fast Google model",
+  },
+  {
+    id: "google/gemini-4-neon",
+    label: "TrustedRouter: Gemini 4 Neon",
+    description: "Google model for complex presentations",
+  },
+  {
+    id: "x-ai/grok-4.7",
+    label: "TrustedRouter: Grok 4.7",
+    description: "xAI model",
+  },
+  {
+    id: "qwen/qwen4-max",
+    label: "TrustedRouter: Qwen4 Max",
+    description: "Qwen flagship model",
+  },
+  {
+    id: "moonshotai/kimi-k3.1-pro",
+    label: "TrustedRouter: Kimi K3.1 Pro",
+    description: "Moonshot flagship model",
+  },
+  {
+    id: "z-ai/glm-5.4",
+    label: "TrustedRouter: GLM 5.4",
+    description: "Z.ai flagship model",
+  },
+  {
+    id: "mistralai/mistral-large-4",
+    label: "TrustedRouter: Mistral Large 4",
+    description: "Mistral flagship model",
+  },
+  {
+    id: "meta/muse-spark-1.3",
+    label: "TrustedRouter: Muse Spark 1.3",
+    description: "Meta model",
+  },
+  {
+    id: "minimax/minimax-m4",
+    label: "TrustedRouter: MiniMax M4",
+    description: "MiniMax flagship model",
+  },
+] as const;
+
 function getOpenAIModel(modelId: string) {
   return (
     OPENAI_MODELS.find((model) => model.id === modelId) ?? OPENAI_MODELS[0]
@@ -116,6 +189,13 @@ function getOpenRouterModel(modelId: string) {
   return (
     OPENROUTER_MODELS.find((model) => model.id === modelId) ??
     OPENROUTER_MODELS[0]
+  );
+}
+
+function getTrustedRouterModel(modelId: string) {
+  return (
+    TRUSTEDROUTER_MODELS.find((model) => model.id === modelId) ??
+    TRUSTEDROUTER_MODELS[0]
   );
 }
 
@@ -142,6 +222,7 @@ export function ModelPicker({
           savedModel.modelProvider as
             | "openai"
             | "openrouter"
+            | "trustedrouter"
             | "ollama"
             | "lmstudio",
         );
@@ -190,6 +271,10 @@ export function ModelPicker({
       return `openrouter-${getOpenRouterModel(modelId).id}`;
     }
 
+    if (modelProvider === "trustedrouter") {
+      return `trustedrouter-${getTrustedRouterModel(modelId).id}`;
+    }
+
     if (modelProvider === "ollama") {
       return `ollama-${modelId}`;
     }
@@ -206,6 +291,14 @@ export function ModelPicker({
 
     if (modelProvider === "openrouter") {
       const currentModel = getOpenRouterModel(modelId);
+      return {
+        label: currentModel.label,
+        icon: Bot,
+      };
+    }
+
+    if (modelProvider === "trustedrouter") {
+      const currentModel = getTrustedRouterModel(modelId);
       return {
         label: currentModel.label,
         icon: Bot,
@@ -255,6 +348,19 @@ export function ModelPicker({
       setModelProvider("openrouter");
       setModelId(selectedModel.id);
       setSelectedModel("openrouter", selectedModel.id);
+      return;
+    }
+
+    if (value.startsWith("trustedrouter-")) {
+      const selectedModelId = value.replace("trustedrouter-", "");
+      const selectedModel = getTrustedRouterModel(selectedModelId);
+      modelPickerLogger.info("Selected TrustedRouter model", {
+        modelProvider: "trustedrouter",
+        modelId: selectedModel.id,
+      });
+      setModelProvider("trustedrouter");
+      setModelId(selectedModel.id);
+      setSelectedModel("trustedrouter", selectedModel.id);
       return;
     }
 
@@ -354,6 +460,27 @@ export function ModelPicker({
               <SelectItem
                 key={model.id}
                 value={`openrouter-${model.id}`}
+                className="overflow-hidden"
+              >
+                <div className="flex min-w-0 max-w-full items-center gap-3">
+                  <Bot className="h-4 w-4 flex-shrink-0" />
+                  <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+                    <span className="truncate text-sm">{model.label}</span>
+                    <span className="line-clamp-2 whitespace-normal break-words text-xs leading-snug text-muted-foreground">
+                      {model.description}
+                    </span>
+                  </div>
+                </div>
+              </SelectItem>
+            ))}
+          </SelectGroup>
+
+          <SelectGroup>
+            <SelectLabel>TrustedRouter Models</SelectLabel>
+            {TRUSTEDROUTER_MODELS.map((model) => (
+              <SelectItem
+                key={model.id}
+                value={`trustedrouter-${model.id}`}
                 className="overflow-hidden"
               >
                 <div className="flex min-w-0 max-w-full items-center gap-3">

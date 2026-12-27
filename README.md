@@ -137,6 +137,9 @@ Before you begin, ensure you have the following installed:
    # Optional: use OpenRouter for text and image generation instead of separate keys
    # (FAL_API_KEY is still required for image-slide generation)
    OPENROUTER_API_KEY=""
+   # Optional: use TrustedRouter text models for outlines and slides
+   # Get a key: https://trustedrouter.com/console/api-keys?utm_source=allweone-presentation-ai
+   TRUSTEDROUTER_API_KEY=""
 
    # File Upload Service
    UPLOADTHING_TOKEN=""
@@ -188,7 +191,7 @@ Follow these steps to create your first AI-generated presentation:
 1. Sign in to the app
 1. Navigate to the presentation dashboard
 1. Enter your presentation topic
-1. Choose a text model (OpenAI, Ollama, or LM Studio)
+1. Choose a text model (OpenAI, OpenRouter, TrustedRouter, Ollama, or LM Studio)
 1. Choose the number of slides (recommended: 5-10)
 1. Select your preferred language
 1. Toggle web search if you want outside context included

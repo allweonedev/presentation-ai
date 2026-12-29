@@ -96,7 +96,9 @@ Before you begin, ensure you have the following installed:
   - OpenAI API key (for cloud text generation)
   - Together AI API key (for image generation)
   - FAL API key (for additional image generation flows)
-  - Tavily API key (for web search)
+  - Keenable API key (for web search; used first when set)
+    - Keenable logs both keyed and keyless requests on its default policy; only Enterprise ZDR differs ([data privacy](https://docs.keenable.ai/data-privacy)).
+  - Tavily API key (for web search when Keenable is not configured, or when `WEB_SEARCH_PROVIDER=tavily`)
   - Unsplash access key (for stock images)
 
 ### Installation
@@ -143,7 +145,9 @@ Before you begin, ensure you have the following installed:
 
    # Optional search and media providers
    UNSPLASH_ACCESS_KEY=""
+   KEENABLE_API_KEY=""
    TAVILY_API_KEY=""
+   WEB_SEARCH_PROVIDER=""
    ```
 
    > 💡 **Tip**: Copy `.env.example` to `.env` and fill in your actual values. You can also set `OPENROUTER_API_KEY` instead of separate `OPENAI_API_KEY` and `FAL_API_KEY` / `TOGETHER_AI_API_KEY` keys, or use local text models through Ollama or LM Studio without an `OPENAI_API_KEY`. Note that image-slide generation still requires `FAL_API_KEY`; OpenRouter covers the updated text and image actions but not the image-slide pipeline.

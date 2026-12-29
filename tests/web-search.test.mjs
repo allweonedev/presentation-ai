@@ -163,3 +163,32 @@ test("Keenable HTTP errors and invalid responses return the search error", async
     console.error = originalError;
   }
 });
+
+test("Keenable times out after 30 seconds and returns the search error", async () => {
+  env.KEENABLE_API_KEY = "keenable-test";
+  const originalTimeout = AbortSignal.timeout;
+  const originalError = console.error;
+  const controller = new AbortController();
+  /** @type {number[]} */
+  const deadlines = [];
+  AbortSignal.timeout = (ms) => {
+    deadlines.push(ms);
+    return controller.signal;
+  };
+  console.error = () => {};
+  globalThis.fetch = async (_input, init) => {
+    assert.equal(init?.signal, controller.signal);
+    controller.abort(new DOMException("Timed out", "TimeoutError"));
+    throw controller.signal.reason;
+  };
+  try {
+    assert.equal(
+      await search_tool.invoke({ query: "topic" }),
+      "Search failed",
+    );
+    assert.deepEqual(deadlines, [30_000]);
+  } finally {
+    AbortSignal.timeout = originalTimeout;
+    console.error = originalError;
+  }
+});

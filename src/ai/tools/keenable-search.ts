@@ -16,6 +16,7 @@ export function resolveWebSearchProvider(
 export async function searchKeenable(query: string, apiKey: string) {
   const response = await fetch("https://api.keenable.ai/v1/search", {
     method: "POST",
+    signal: AbortSignal.timeout(30_000),
     headers: {
       "Content-Type": "application/json",
       "X-API-Key": apiKey,

@@ -176,8 +176,10 @@ test("Keenable times out after 30 seconds and returns the search error", async (
     return controller.signal;
   };
   console.error = () => {};
+  /** @type {AbortSignal | null | undefined} */
+  let capturedSignal;
   globalThis.fetch = async (_input, init) => {
-    assert.equal(init?.signal, controller.signal);
+    capturedSignal = init?.signal;
     controller.abort(new DOMException("Timed out", "TimeoutError"));
     throw controller.signal.reason;
   };
@@ -186,6 +188,7 @@ test("Keenable times out after 30 seconds and returns the search error", async (
       await search_tool.invoke({ query: "topic" }),
       "Search failed",
     );
+    assert.equal(capturedSignal, controller.signal);
     assert.deepEqual(deadlines, [30_000]);
   } finally {
     AbortSignal.timeout = originalTimeout;

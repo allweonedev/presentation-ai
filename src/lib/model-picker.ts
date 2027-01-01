@@ -1,58 +1,23 @@
 import { env } from "@/env";
+import {
+  LM_STUDIO_API_BASE_URL,
+  OLLAMA_BASE_URL,
+  listLMStudioModels,
+  listOllamaModels,
+} from "@/lib/local-models";
 import { createLogger } from "@/lib/observability/logger";
 import { ChatOpenAI } from "@langchain/openai";
 
 export type ModelProvider = "openai" | "openrouter" | "ollama" | "lmstudio";
 const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
 const modelLogger = createLogger("model-picker");
-const OLLAMA_BASE_URL = "http://localhost:11434";
-const OLLAMA_TAGS_URL = `${OLLAMA_BASE_URL}/api/tags`;
 const OLLAMA_PULL_URL = `${OLLAMA_BASE_URL}/api/pull`;
-const LM_STUDIO_BASE_URL = "http://localhost:1234";
-const LM_STUDIO_API_BASE_URL = `${LM_STUDIO_BASE_URL}/v1`;
-const LM_STUDIO_MODELS_URLS = [
-  `${LM_STUDIO_API_BASE_URL}/models`,
-  `${LM_STUDIO_BASE_URL}/api/v0/models`,
-] as const;
-
-interface OllamaTagsResponse {
-  models?: Array<{ name?: string }>;
-}
 
 interface OllamaPullProgressChunk {
   status?: string;
   error?: string;
   completed?: number;
   total?: number;
-}
-
-function extractLMStudioModelIds(payload: unknown): string[] {
-  const candidateArrays: unknown[][] = [
-    Array.isArray((payload as { data?: unknown[] } | null)?.data)
-      ? ((payload as { data: unknown[] }).data ?? [])
-      : [],
-    Array.isArray((payload as { models?: unknown[] } | null)?.models)
-      ? ((payload as { models: unknown[] }).models ?? [])
-      : [],
-    Array.isArray(payload) ? payload : [],
-  ];
-
-  const modelIds = candidateArrays.flatMap((candidates) =>
-    candidates.flatMap((candidate) => {
-      if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) {
-        return [];
-      }
-
-      const record = candidate as Record<string, unknown>;
-      const modelId = [record.id, record.model, record.modelKey, record.name].find(
-        (value) => typeof value === "string" && value.trim().length > 0,
-      );
-
-      return typeof modelId === "string" ? [modelId.trim()] : [];
-    }),
-  );
-
-  return [...new Set(modelIds)];
 }
 
 function isModelProvider(value: string): value is ModelProvider {
@@ -89,69 +54,9 @@ function resolveModelSelection(
   };
 }
 
-async function fetchInstalledOllamaModels(): Promise<Set<string>> {
-  const response = await fetch(OLLAMA_TAGS_URL, {
-    method: "GET",
-    cache: "no-store",
-  });
-
-  if (!response.ok) {
-    throw new Error("Ollama is not available. Start Ollama and try again.");
-  }
-
-  const data = (await response.json()) as OllamaTagsResponse;
-  const installedModels = new Set(
-    (data.models ?? [])
-      .map((model) => model.name?.trim())
-      .filter((name): name is string => Boolean(name)),
-  );
-
-  return installedModels;
-}
-
-async function fetchInstalledLMStudioModels(): Promise<Set<string>> {
-  let lastError: Error | null = null;
-  let receivedResponse = false;
-
-  for (const url of LM_STUDIO_MODELS_URLS) {
-    try {
-      const response = await fetch(url, {
-        method: "GET",
-        cache: "no-store",
-      });
-
-      if (!response.ok) {
-        throw new Error(`LM Studio responded with ${response.status}`);
-      }
-
-      receivedResponse = true;
-      const modelIds = extractLMStudioModelIds(await response.json());
-
-      modelLogger.info("Fetched LM Studio model catalog", {
-        provider: "lmstudio",
-        source: url,
-        count: modelIds.length,
-      });
-
-      return new Set(modelIds);
-    } catch (error) {
-      lastError = error instanceof Error ? error : new Error(String(error));
-    }
-  }
-
-  if (receivedResponse) {
-    return new Set();
-  }
-
-  throw new Error(
-    lastError?.message ??
-      "LM Studio is not available. Start LM Studio and try again.",
-  );
-}
-
 async function ensureOllamaModelIsReady(modelId: string): Promise<void> {
-  const installedModels = await fetchInstalledOllamaModels();
-  if (installedModels.has(modelId)) {
+  const installedModels = await listOllamaModels();
+  if (installedModels.some((model) => model.id === modelId)) {
     modelLogger.info("Ollama model already installed", {
       provider: "ollama",
       modelId,
@@ -240,8 +145,8 @@ async function ensureOllamaModelIsReady(modelId: string): Promise<void> {
     processProgressLine(buffer.trim());
   }
 
-  const refreshedModels = await fetchInstalledOllamaModels();
-  if (!refreshedModels.has(modelId)) {
+  const refreshedModels = await listOllamaModels();
+  if (!refreshedModels.some((model) => model.id === modelId)) {
     throw new Error(
       `Ollama finished downloading "${modelId}" but the model is still unavailable. Last status: ${lastStatus ?? "unknown"}.`,
     );
@@ -255,9 +160,9 @@ async function ensureOllamaModelIsReady(modelId: string): Promise<void> {
 }
 
 async function ensureLMStudioModelIsReady(modelId: string): Promise<void> {
-  const availableModels = await fetchInstalledLMStudioModels();
+  const availableModels = await listLMStudioModels(modelId);
 
-  if (availableModels.has(modelId)) {
+  if (availableModels.some((model) => model.id === modelId)) {
     modelLogger.info("LM Studio model is available", {
       provider: "lmstudio",
       modelId,
@@ -265,7 +170,7 @@ async function ensureLMStudioModelIsReady(modelId: string): Promise<void> {
     return;
   }
 
-  if (availableModels.size === 0) {
+  if (availableModels.length === 0) {
     throw new Error(
       `LM Studio is running but no models are currently available. Load "${modelId}" in LM Studio and try again.`,
     );
@@ -274,6 +179,14 @@ async function ensureLMStudioModelIsReady(modelId: string): Promise<void> {
   throw new Error(
     `LM Studio model "${modelId}" is not available. Load it in LM Studio and make sure the local server is running.`,
   );
+}
+
+function openRouterKey() {
+  const key = env.OPENROUTER_API_KEY?.trim();
+  if (!key) {
+    throw new Error("OPENROUTER_API_KEY is required when using OpenRouter.");
+  }
+  return key;
 }
 
 export function assertModelIsConfigured(
@@ -300,15 +213,8 @@ export function assertModelIsConfigured(
     throw new Error("An LM Studio model must be selected before continuing.");
   }
 
-  if (selection.provider === "openrouter" && !env.OPENROUTER_API_KEY?.trim()) {
-    modelLogger.error("Model configuration failed", undefined, {
-      provider: selection.provider,
-      modelId: toOpenRouterModelId(selection.modelId),
-      reason: "missing_openrouter_api_key",
-    });
-    throw new Error(
-      `OPENROUTER_API_KEY is required when using the OpenRouter model "${toOpenRouterModelId(selection.modelId)}".`,
-    );
+  if (selection.provider === "openrouter") {
+    openRouterKey();
   }
 
   if (
@@ -403,17 +309,16 @@ export function modelPicker(modelProviderOrModel: string, modelId?: string) {
 
   if (selection.provider === "openrouter") {
     const openRouterModel = toOpenRouterModelId(selection.modelId);
-    const openRouterApiKey = env.OPENROUTER_API_KEY?.trim();
+    const openRouterApiKey = openRouterKey();
 
     modelLogger.info("Creating OpenRouter model client", {
       provider: selection.provider,
       modelId: openRouterModel,
-      hasApiKey: Boolean(openRouterApiKey),
     });
 
     return new ChatOpenAI({
       model: openRouterModel,
-      ...(openRouterApiKey ? { apiKey: openRouterApiKey } : {}),
+      apiKey: openRouterApiKey,
       configuration: {
         baseURL: OPENROUTER_BASE_URL,
       },

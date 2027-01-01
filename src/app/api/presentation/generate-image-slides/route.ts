@@ -3,6 +3,7 @@ import {
   assertModelIsConfigured,
   ensureModelIsReady,
   modelPicker,
+  type ModelProvider,
 } from "@/lib/modelPicker";
 import { createLogger } from "@/lib/observability/logger";
 import { toUIMessageStream } from "@ai-sdk/langchain";
@@ -17,7 +18,7 @@ interface ImageSlidesRequest {
   outline: string[];
   language: string;
   modelId?: string;
-  modelProvider?: "openai" | "openrouter" | "ollama" | "lmstudio";
+  modelProvider?: ModelProvider;
   presentationId?: string;
 }
 

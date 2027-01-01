@@ -75,7 +75,7 @@ An open-source, AI-powered presentation generator alternative to Gamma.app that 
 | **Framework**      | Next.js, React, TypeScript                 |
 | **Styling**        | Tailwind CSS                               |
 | **Database**       | PostgreSQL with Prisma ORM                 |
-| **AI Integration** | OpenAI API, Together AI, Ollama, LM Studio |
+| **AI Integration** | OpenAI API, Together AI, OpenRouter, Xindu, Ollama, LM Studio |
 | **Authentication** | NextAuth.js                                |
 | **UI Components**  | Radix UI                                   |
 | **Text Editor**    | Plate Editor                               |
@@ -138,6 +138,9 @@ Before you begin, ensure you have the following installed:
    # (FAL_API_KEY is still required for image-slide generation)
    OPENROUTER_API_KEY=""
 
+   # Optional: Xindu text models
+   XINDU_API_KEY=""
+
    # File Upload Service
    UPLOADTHING_TOKEN=""
 
@@ -145,6 +148,8 @@ Before you begin, ensure you have the following installed:
    UNSPLASH_ACCESS_KEY=""
    TAVILY_API_KEY=""
    ```
+
+   To use Xindu, [get an API key](https://xindu.xyz), set `XINDU_API_KEY` on the server and select a model in **Xindu Models**. This routes presentation text requests to `https://xindu.xyz/v1`. GPT-6.3 Astra uses Responses. Claude Opus 5.6 and Gemini 4 Argon use Chat Completions. The image provider and the default text model stay unchanged.
 
    > 💡 **Tip**: Copy `.env.example` to `.env` and fill in your actual values. You can also set `OPENROUTER_API_KEY` instead of separate `OPENAI_API_KEY` and `FAL_API_KEY` / `TOGETHER_AI_API_KEY` keys, or use local text models through Ollama or LM Studio without an `OPENAI_API_KEY`. Note that image-slide generation still requires `FAL_API_KEY`; OpenRouter covers the updated text and image actions but not the image-slide pipeline.
 
@@ -188,7 +193,7 @@ Follow these steps to create your first AI-generated presentation:
 1. Sign in to the app
 1. Navigate to the presentation dashboard
 1. Enter your presentation topic
-1. Choose a text model (OpenAI, Ollama, or LM Studio)
+1. Choose a text model (OpenAI, OpenRouter, Xindu, Ollama, or LM Studio)
 1. Choose the number of slides (recommended: 5-10)
 1. Select your preferred language
 1. Toggle web search if you want outside context included

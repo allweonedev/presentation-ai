@@ -7,6 +7,7 @@ import {
   assertModelIsConfigured,
   ensureModelIsReady,
   modelPicker,
+  type ModelProvider,
 } from "@/lib/modelPicker";
 import { createLogger } from "@/lib/observability/logger";
 import { logger } from "@/lib/observability/server/logger";
@@ -27,7 +28,7 @@ interface OutlineMessageMetadata {
   numberOfCards?: number;
   language?: string;
   modelId?: string;
-  modelProvider?: "openai" | "openrouter" | "ollama" | "lmstudio";
+  modelProvider?: ModelProvider;
   webSearch?: boolean;
   autoTheme?: boolean;
   textContent?: "minimal" | "concise" | "detailed" | "extensive";

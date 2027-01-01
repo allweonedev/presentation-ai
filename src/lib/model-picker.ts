@@ -8,7 +8,12 @@ import {
 import { createLogger } from "@/lib/observability/logger";
 import { ChatOpenAI } from "@langchain/openai";
 
-export type ModelProvider = "openai" | "openrouter" | "ollama" | "lmstudio";
+export type ModelProvider =
+  | "openai"
+  | "openrouter"
+  | "xindu"
+  | "ollama"
+  | "lmstudio";
 const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
 const modelLogger = createLogger("model-picker");
 const OLLAMA_PULL_URL = `${OLLAMA_BASE_URL}/api/pull`;
@@ -24,6 +29,7 @@ function isModelProvider(value: string): value is ModelProvider {
   return (
     value === "openai" ||
     value === "openrouter" ||
+    value === "xindu" ||
     value === "ollama" ||
     value === "lmstudio"
   );
@@ -181,10 +187,12 @@ async function ensureLMStudioModelIsReady(modelId: string): Promise<void> {
   );
 }
 
-function openRouterKey() {
-  const key = env.OPENROUTER_API_KEY?.trim();
+function gatewayKey(provider: "openrouter" | "xindu") {
+  const variable =
+    provider === "xindu" ? "XINDU_API_KEY" : "OPENROUTER_API_KEY";
+  const key = env[variable]?.trim();
   if (!key) {
-    throw new Error("OPENROUTER_API_KEY is required when using OpenRouter.");
+    throw new Error(`${variable} is required when using ${provider}.`);
   }
   return key;
 }
@@ -213,8 +221,8 @@ export function assertModelIsConfigured(
     throw new Error("An LM Studio model must be selected before continuing.");
   }
 
-  if (selection.provider === "openrouter") {
-    openRouterKey();
+  if (selection.provider === "openrouter" || selection.provider === "xindu") {
+    gatewayKey(selection.provider);
   }
 
   if (
@@ -307,9 +315,19 @@ export function modelPicker(modelProviderOrModel: string, modelId?: string) {
     });
   }
 
+  if (selection.provider === "xindu") {
+    const model = selection.modelId?.trim() || "gpt-6.3-astra";
+    return new ChatOpenAI({
+      model,
+      apiKey: gatewayKey("xindu"),
+      useResponsesApi: model === "gpt-6.3-astra",
+      configuration: { baseURL: "https://xindu.xyz/v1" },
+    });
+  }
+
   if (selection.provider === "openrouter") {
     const openRouterModel = toOpenRouterModelId(selection.modelId);
-    const openRouterApiKey = openRouterKey();
+    const openRouterApiKey = gatewayKey("openrouter");
 
     modelLogger.info("Creating OpenRouter model client", {
       provider: selection.provider,

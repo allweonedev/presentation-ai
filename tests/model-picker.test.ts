@@ -5,9 +5,8 @@ process.env.SKIP_ENV_VALIDATION = "1";
 process.env.OPENAI_API_KEY = "openai-fixture";
 delete process.env.OPENROUTER_API_KEY;
 delete process.env.XINDU_API_KEY;
-const { ensureModelIsReady, modelPicker } = await import(
-  "../src/lib/modelPicker"
-);
+const { assertModelIsConfigured, ensureModelIsReady, modelPicker } =
+  await import("../src/lib/modelPicker");
 
 function catalog(t: TestContext, replies: Record<string, unknown>) {
   const calls: string[] = [];
@@ -102,4 +101,12 @@ test("a valid empty listing still allows an Ollama download", async (t) => {
   );
   await ensureModelIsReady("ollama", "draft");
   assert.deepEqual(calls, ["/api/tags", "/api/pull", "/api/tags"]);
+});
+
+test("Xindu never borrows the default provider's key", () => {
+  assert.throws(
+    () => assertModelIsConfigured("xindu", "gpt-6.3-astra"),
+    /XINDU_API_KEY/,
+  );
+  assert.throws(() => modelPicker("xindu", "gpt-6.3-astra"), /XINDU_API_KEY/);
 });

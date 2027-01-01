@@ -149,7 +149,9 @@ Before you begin, ensure you have the following installed:
    TAVILY_API_KEY=""
    ```
 
-   To use Xindu, [get an API key](https://xindu.xyz), set `XINDU_API_KEY` on the server and select a model in **Xindu Models**. This routes presentation text requests to `https://xindu.xyz/v1`. GPT-6.3 Astra uses Responses. Claude Opus 5.6 and Gemini 4 Argon use Chat Completions. The image provider and the default text model stay unchanged.
+   To use Xindu, [get an API key](https://xindu.xyz), set `XINDU_API_KEY` on the server and select a model in **Xindu Models**. The picker controls outlines, full presentations and text prompts for image slides. These requests go to `https://xindu.xyz/v1`. GPT-6.3 Astra uses Responses. Claude Opus 5.6 and Gemini 4 Argon use Chat Completions.
+
+   In the editor, **Generate Slide** uses `gpt-4o-mini` and requires `OPENAI_API_KEY` or the `OPENROUTER_API_KEY` fallback. Image generation has its own provider settings.
 
    > 💡 **Tip**: Copy `.env.example` to `.env` and fill in your actual values. You can also set `OPENROUTER_API_KEY` instead of separate `OPENAI_API_KEY` and `FAL_API_KEY` / `TOGETHER_AI_API_KEY` keys, or use local text models through Ollama or LM Studio without an `OPENAI_API_KEY`. Note that image-slide generation still requires `FAL_API_KEY`; OpenRouter covers the updated text and image actions but not the image-slide pipeline.
 

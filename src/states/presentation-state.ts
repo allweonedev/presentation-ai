@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
+import { type ModelProvider } from "@/lib/modelPicker";
 import { type Image as GeneratedImage } from "@/app/_actions/apps/image-studio/fetch";
 import { type PaletteDropTarget } from "@/components/notebook/presentation/editor/utils/paletteDrop";
 import {
@@ -104,7 +105,7 @@ type PendingPresentationCreateRequest = {
   attachments?: NotebookAttachment[];
   language: string;
   modelId: string;
-  modelProvider: "openai" | "openrouter" | "ollama" | "lmstudio";
+  modelProvider: ModelProvider;
   numSlides: number;
   generationAspectRatio?: PresentationGenerationAspectRatio;
   outputFormat?: "flow" | "html";
@@ -129,7 +130,7 @@ interface PresentationState {
   themeDataByTheme: Record<string, ThemeProperties | null | undefined>;
   generatedThemeData: ThemeProperties | null;
   language: string;
-  modelProvider: "openai" | "openrouter" | "ollama" | "lmstudio";
+  modelProvider: ModelProvider;
   modelId: string;
   pageStyle: string;
   presentationInput: string;
@@ -257,9 +258,7 @@ interface PresentationState {
   thumbnailUrl?: string;
   setThumbnailUrl: (url: string | undefined) => void;
   setLanguage: (lang: string) => void;
-  setModelProvider: (
-    provider: "openai" | "openrouter" | "ollama" | "lmstudio",
-  ) => void;
+  setModelProvider: (provider: ModelProvider) => void;
   setModelId: (id: string) => void;
   setPageStyle: (style: string) => void;
   setPresentationInput: (input: string) => void;

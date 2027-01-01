@@ -1,6 +1,5 @@
 "use client";
 
-import { createLogger } from "@/lib/observability/logger";
 import {
   Select,
   SelectContent,
@@ -15,8 +14,10 @@ import {
   setSelectedModel,
   useLocalModels,
 } from "@/hooks/presentation/useLocalModels";
+import { type ModelProvider } from "@/lib/modelPicker";
+import { createLogger } from "@/lib/observability/logger";
 import { usePresentationState } from "@/states/presentation-state";
-import { Bot, Cpu, Loader2, Monitor } from "lucide-react";
+import { Bot, Cpu, KeyRound, Loader2, Monitor } from "lucide-react";
 import { useEffect, useRef } from "react";
 
 const modelPickerLogger = createLogger("client:model-picker");
@@ -106,17 +107,38 @@ const OPENROUTER_MODELS = [
   },
 ] as const;
 
+const XINDU_MODELS = [
+  {
+    id: "gpt-6.3-astra",
+    label: "Xindu: GPT-6.3 Astra",
+    description: "Text generation via the Responses API",
+  },
+  {
+    id: "claude-opus-5-6",
+    label: "Xindu: Claude Opus 5.6",
+    description: "Text generation via Chat Completions",
+  },
+  {
+    id: "gemini-4-argon",
+    label: "Xindu: Gemini 4 Argon",
+    description: "Text generation via Chat Completions",
+  },
+] as const;
+
+const gateways = {
+  openrouter: { name: "OpenRouter", models: OPENROUTER_MODELS },
+  xindu: { name: "Xindu", models: XINDU_MODELS },
+};
+
 function getOpenAIModel(modelId: string) {
   return (
     OPENAI_MODELS.find((model) => model.id === modelId) ?? OPENAI_MODELS[0]
   );
 }
 
-function getOpenRouterModel(modelId: string) {
-  return (
-    OPENROUTER_MODELS.find((model) => model.id === modelId) ??
-    OPENROUTER_MODELS[0]
-  );
+function getGatewayModel(provider: keyof typeof gateways, modelId: string) {
+  const { models } = gateways[provider];
+  return models.find((model) => model.id === modelId) ?? models[0];
 }
 
 export function ModelPicker({
@@ -138,13 +160,7 @@ export function ModelPicker({
           modelProvider: savedModel.modelProvider,
           modelId: savedModel.modelId || "gpt-4o-mini",
         });
-        setModelProvider(
-          savedModel.modelProvider as
-            | "openai"
-            | "openrouter"
-            | "ollama"
-            | "lmstudio",
-        );
+        setModelProvider(savedModel.modelProvider as ModelProvider);
         setModelId(savedModel.modelId);
       }
       hasRestoredFromStorage.current = true;
@@ -186,8 +202,8 @@ export function ModelPicker({
   });
 
   const getCurrentModelValue = () => {
-    if (modelProvider === "openrouter") {
-      return `openrouter-${getOpenRouterModel(modelId).id}`;
+    if (modelProvider === "openrouter" || modelProvider === "xindu") {
+      return `${modelProvider}-${getGatewayModel(modelProvider, modelId).id}`;
     }
 
     if (modelProvider === "ollama") {
@@ -204,8 +220,8 @@ export function ModelPicker({
   const getCurrentModelOption = () => {
     const currentValue = getCurrentModelValue();
 
-    if (modelProvider === "openrouter") {
-      const currentModel = getOpenRouterModel(modelId);
+    if (modelProvider === "openrouter" || modelProvider === "xindu") {
+      const currentModel = getGatewayModel(modelProvider, modelId);
       return {
         label: currentModel.label,
         icon: Bot,
@@ -245,16 +261,19 @@ export function ModelPicker({
   };
 
   const handleModelChange = (value: string) => {
-    if (value.startsWith("openrouter-")) {
-      const selectedModelId = value.replace("openrouter-", "");
-      const selectedModel = getOpenRouterModel(selectedModelId);
-      modelPickerLogger.info("Selected OpenRouter model", {
-        modelProvider: "openrouter",
-        modelId: selectedModel.id,
+    const provider = value.slice(0, value.indexOf("-"));
+    if (provider === "openrouter" || provider === "xindu") {
+      const selected = getGatewayModel(
+        provider,
+        value.slice(provider.length + 1),
+      );
+      modelPickerLogger.info("Selected gateway model", {
+        modelProvider: provider,
+        modelId: selected.id,
       });
-      setModelProvider("openrouter");
-      setModelId(selectedModel.id);
-      setSelectedModel("openrouter", selectedModel.id);
+      setModelProvider(provider);
+      setModelId(selected.id);
+      setSelectedModel(provider, selected.id);
       return;
     }
 
@@ -308,23 +327,30 @@ export function ModelPicker({
     }
   };
 
+  const { icon: CurrentIcon, label } = getCurrentModelOption();
+
   return (
-    <div className="min-w-0">
+    <div className="inline-grid min-w-0 max-w-full grid-cols-[minmax(0,auto)_auto] items-center gap-y-1">
       {shouldShowLabel && (
-        <label className="block text-xs font-medium text-muted-foreground">
+        <label className="col-span-full text-xs font-medium text-muted-foreground">
           Text model
         </label>
       )}
       <Select value={getCurrentModelValue()} onValueChange={handleModelChange}>
-        <SelectTrigger className="h-8 w-auto max-w-full gap-2 overflow-hidden rounded-full border-border bg-background px-3 text-[13px] font-medium text-foreground transition-colors hover:bg-accent sm:h-9 sm:px-3.5 sm:text-sm">
+        <SelectTrigger
+          aria-label="Text model"
+          className="h-8 w-auto min-w-0 max-w-full gap-1 overflow-hidden rounded-full border-border bg-background px-2.5 text-[13px] font-medium text-foreground transition-colors hover:bg-accent max-[360px]:px-2 max-[360px]:text-xs sm:h-9 sm:gap-2 sm:px-3.5 sm:text-sm"
+        >
           <div className="flex min-w-0 items-center gap-2">
-            {(() => {
-              const currentOption = getCurrentModelOption();
-              const Icon = currentOption.icon;
-              return <Icon className="h-4 w-4 flex-shrink-0" />;
-            })()}
-            <span className="truncate text-sm">
-              {getCurrentModelOption().label}
+            <CurrentIcon
+              className={
+                modelProvider === "xindu"
+                  ? "hidden size-4 shrink-0 sm:block"
+                  : "size-4 shrink-0"
+              }
+            />
+            <span className="truncate" title={label}>
+              {label}
             </span>
           </div>
         </SelectTrigger>
@@ -348,26 +374,28 @@ export function ModelPicker({
             </SelectGroup>
           )}
 
-          <SelectGroup>
-            <SelectLabel>OpenRouter Models</SelectLabel>
-            {OPENROUTER_MODELS.map((model) => (
-              <SelectItem
-                key={model.id}
-                value={`openrouter-${model.id}`}
-                className="overflow-hidden"
-              >
-                <div className="flex min-w-0 max-w-full items-center gap-3">
-                  <Bot className="h-4 w-4 flex-shrink-0" />
-                  <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-                    <span className="truncate text-sm">{model.label}</span>
-                    <span className="line-clamp-2 whitespace-normal break-words text-xs leading-snug text-muted-foreground">
-                      {model.description}
-                    </span>
+          {Object.entries(gateways).map(([provider, { name, models }]) => (
+            <SelectGroup key={provider}>
+              <SelectLabel>{name} Models</SelectLabel>
+              {models.map((model) => (
+                <SelectItem
+                  key={model.id}
+                  value={`${provider}-${model.id}`}
+                  className="overflow-hidden"
+                >
+                  <div className="flex min-w-0 max-w-full items-center gap-3">
+                    <Bot className="h-4 w-4 flex-shrink-0" />
+                    <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+                      <span className="truncate text-sm">{model.label}</span>
+                      <span className="line-clamp-2 whitespace-normal break-words text-xs leading-snug text-muted-foreground">
+                        {model.description}
+                      </span>
+                    </div>
                   </div>
-                </div>
-              </SelectItem>
-            ))}
-          </SelectGroup>
+                </SelectItem>
+              ))}
+            </SelectGroup>
+          ))}
 
           <SelectGroup>
             <SelectLabel>Cloud Models</SelectLabel>
@@ -504,6 +532,19 @@ export function ModelPicker({
           )}
         </SelectContent>
       </Select>
+      {modelProvider === "xindu" && (
+        <a
+          href="https://xindu.xyz"
+          target="_blank"
+          rel="noreferrer"
+          aria-label="Get API key"
+          title="Get Xindu API key"
+          className="ml-2 inline-flex size-8 items-center justify-center gap-1.5 rounded-full border border-border text-xs font-medium text-foreground transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none sm:h-9 sm:w-auto sm:px-3"
+        >
+          <KeyRound aria-hidden="true" className="size-3.5" />
+          <span className="hidden sm:inline">Get API key</span>
+        </a>
+      )}
     </div>
   );
 }

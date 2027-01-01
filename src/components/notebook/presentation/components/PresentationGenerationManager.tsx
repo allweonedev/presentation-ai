@@ -13,6 +13,7 @@ import {
   getToolState,
   isToolPart,
 } from "@/lib/ai/uiMessageParts";
+import { type ModelProvider } from "@/lib/modelPicker";
 import { collectNotebookAgentToolCalls } from "@/lib/notebook/agent-activity";
 import { isWebSearchToolName } from "@/lib/ai/tool-names";
 import { createLogger } from "@/lib/observability/logger";
@@ -40,7 +41,7 @@ interface PresentationOutlineMessageMetadata {
   numberOfCards: number;
   language: string;
   modelId: string;
-  modelProvider: "openai" | "openrouter" | "ollama" | "lmstudio";
+  modelProvider: ModelProvider;
   webSearch: boolean;
   autoTheme: boolean;
   presentationId: string | null;

@@ -7,6 +7,7 @@ import {
   assertModelIsConfigured,
   ensureModelIsReady,
   modelPicker,
+  type ModelProvider,
 } from "@/lib/modelPicker";
 import { createLogger } from "@/lib/observability/logger";
 import {
@@ -18,7 +19,7 @@ import { auth } from "@/server/auth";
 
 type SlidesRequest = Omit<PresentationGenerationPromptInput, "currentDate"> & {
   modelId?: string;
-  modelProvider?: "openai" | "openrouter" | "ollama" | "lmstudio";
+  modelProvider?: ModelProvider;
   presentationId?: string;
 };
 
